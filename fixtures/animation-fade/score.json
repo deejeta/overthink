@@ -1,0 +1,107 @@
+{
+  "type": "animation",
+  "checks": [
+    {
+      "id": "install",
+      "ok": true,
+      "value": "0.3s",
+      "detail": ""
+    },
+    {
+      "id": "build",
+      "ok": true,
+      "value": "0.4s",
+      "detail": ""
+    },
+    {
+      "id": "dist",
+      "ok": true,
+      "value": "3 files",
+      "detail": ""
+    },
+    {
+      "id": "console",
+      "ok": true,
+      "value": "0 errors",
+      "detail": ""
+    },
+    {
+      "id": "hero-elements",
+      "ok": true,
+      "value": "4/4",
+      "detail": "headline=h1.in-1 subtext=p.in-2 button=button.in-3 lamp=svg.lamp.in-4"
+    },
+    {
+      "id": "lamp-svg",
+      "ok": true,
+      "value": "inline",
+      "detail": "viewBox=\"0 0 200 260\", 240x300px"
+    },
+    {
+      "id": "entrance-starts",
+      "ok": true,
+      "value": "min opacity 0.00",
+      "detail": "at 129 ms (DOMContentLoaded 23 ms)"
+    },
+    {
+      "id": "no-flash",
+      "ok": true,
+      "value": "0 flashed",
+      "detail": ""
+    },
+    {
+      "id": "stagger",
+      "ok": true,
+      "value": "212<362<512<662",
+      "detail": "ms at which headline, subtext, button, lamp pass 50% opacity"
+    },
+    {
+      "id": "slide-up",
+      "ok": true,
+      "value": "4/4",
+      "detail": "headline 24px, subtext 24px, button 24px, lamp 24px"
+    },
+    {
+      "id": "entrance-done",
+      "ok": true,
+      "value": "settled 945ms",
+      "detail": "from navigation start; brief asks for 1.2 s, check allows 1500 ms; lamp: opacity only"
+    },
+    {
+      "id": "no-layout-anim",
+      "ok": true,
+      "value": "0 found",
+      "detail": ""
+    },
+    {
+      "id": "cards-hidden",
+      "ok": true,
+      "value": "3/3 hidden",
+      "detail": "cards: 3 x article.card in section.cards"
+    },
+    {
+      "id": "cards-reveal",
+      "ok": true,
+      "value": "3/3",
+      "detail": "each card faded and slid up into place after scrolling"
+    },
+    {
+      "id": "reduced-motion",
+      "ok": true,
+      "value": "fade only",
+      "detail": "no slide or scale from 122 ms; opaque by 822 ms"
+    },
+    {
+      "id": "reduced-motion-cards",
+      "ok": true,
+      "value": "3/3",
+      "detail": "no slide or scale; opaque within 800 ms of scrolling into view"
+    }
+  ],
+  "passed": 16,
+  "total": 16,
+  "skipped": 0,
+  "notes": [],
+  "checked_at": "2026-12-05T14:31:06.685Z",
+  "seconds": 9
+}

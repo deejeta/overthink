@@ -1,0 +1,3 @@
+date,chip,ram_gb,model,quant,server,harness,loaded_gb,gen_tok_s,prompt_tokens,ceiling_gib,concurrency,bench_site,bench_app,bench_game,bench_animation,budget_hit_pct,notes
+2026-12-05,M1 Max,32,mlx-community/Qwen4-35B-A3B-oQ3e-mtp,oQ3e,oMLX 0.8.5,OpenCode 2.4.5,17.25,42-55,50000-80000,24,1,,,,,2,"49-62 tok/s on small prompts; budget 8192 fired on about 8 of 378 replies; benchmark not run yet"
+2026-12-05,M1 Max,32,mlx-community/Qwen4-35B-A3B-oQ4e-mtp,oQ4e,oMLX 0.8.5,OpenCode 2.4.5,21.31,,,,,,,,,,"memory-bound with normal apps open: 300-1600 ms per decode cycle vs 31-46 ms for oQ3e; a small task took 18 min vs 31 s"

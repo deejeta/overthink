@@ -1,0 +1,234 @@
+#!/usr/bin/python3 -I
+"""oc-replay: replay captured OpenCode requests against oMLX with different
+sampling settings, and measure loops and edit fidelity.
+
+  oc-replay list [--top 20]                     captures with the longest reasoning
+  oc-replay run LABEL CAPTURE... [--n 10] [--set presence_penalty=0.5 ...]
+  oc-replay compare LABEL...                    side-by-side summary
+
+CAPTURE is a path from `list` (e.g. 2026-12-06/101502-0042) or a .req.json.gz
+file. Results go to replays/LABEL.jsonl at the repo root (appended, so a run can be
+resumed or extended). Each sample waits until oMLX has been idle for --idle
+seconds, so a replay never queues in front of a live Qwen session for long.
+
+Per sample: completion tokens, reasoning length, "wait/actually/hmm" count,
+whether the thinking budget fired, finish reason, tool calls, whether tool
+arguments parse, and for edit calls the share of oldString lines that appear
+verbatim in the context the model was given (copy fidelity).
+"""
+import argparse, gzip, importlib.machinery, json, os, re, statistics, sys, time, urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+CAP = os.environ.get('OC_CAPTURE_DIR') or os.path.join(REPO, 'captures')
+OUT = os.environ.get('OC_REPLAY_DIR') or os.path.join(REPO, 'replays')
+BASE = os.environ.get('OC_OMLX_URL', 'http://127.0.0.1:8000')
+BUDGET = int(os.environ.get('OC_THINKING_BUDGET', '8192'))  # oMLX thinking_budget_tokens
+capture_mod = importlib.machinery.SourceFileLoader('oc_capture', os.path.join(HERE, 'oc-capture')).load_module()
+
+
+def client_key():
+    # The key OpenCode uses for oMLX; override with OC_API_KEY_FILE.
+    path = os.environ.get('OC_API_KEY_FILE', '~/.config/opencode/omlx.key')
+    return open(os.path.expanduser(path)).read().strip()
+
+
+def admin_key():
+    s = json.load(open(os.path.expanduser('~/.omlx/settings.json')))
+
+    def find(d):
+        if isinstance(d, dict):
+            for k, v in d.items():
+                if k in ('api_key', 'main_key', 'admin_key') and isinstance(v, str):
+                    return v
+                r = find(v)
+                if r:
+                    return r
+    return find(s) or ''
+
+
+def omlx_busy(key):
+    req = urllib.request.Request(BASE + '/admin/api/stats', headers={'Authorization': 'Bearer ' + key})
+    d = json.load(urllib.request.urlopen(req, timeout=10))
+    a = d['active_models']
+    return d['total_requests'], a['total_active_requests'] + a['total_waiting_requests']
+
+
+def wait_idle(key, idle_s):
+    """Block until oMLX has had no new or running requests for idle_s seconds."""
+    last, quiet = None, time.time()
+    while True:
+        total, live = omlx_busy(key)
+        if live or total != last:
+            quiet = time.time()
+        last = total
+        if time.time() - quiet >= idle_s:
+            return
+        time.sleep(5)
+
+
+def load_capture(ref):
+    path = ref if ref.endswith('.req.json.gz') else os.path.join(CAP, ref + '.req.json.gz')
+    with gzip.open(path) as f:
+        return json.load(f)
+
+
+def context_lines(req):
+    """Every line of text the model was shown, with read-tool line numbers stripped."""
+    lines = set()
+    for m in req.get('messages') or []:
+        c = m.get('content')
+        texts = [c] if isinstance(c, str) else [p.get('text', '') for p in c or [] if isinstance(p, dict)]
+        for tc in m.get('tool_calls') or []:
+            texts.append((tc.get('function') or {}).get('arguments') or '')
+        for t in texts:
+            for line in t.splitlines():
+                line = re.sub(r'^\s*\d+[|:\t] ?', '', line).rstrip()
+                if line.strip():
+                    lines.add(line)
+    return lines
+
+
+def edit_fidelity(tool_calls, ctx):
+    """Share of non-blank oldString lines found verbatim in the context."""
+    found = total = 0
+    bad_json = 0
+    for name, args in tool_calls:
+        try:
+            a = json.loads(args or '{}')
+        except ValueError:
+            bad_json += 1
+            continue
+        old = a.get('oldString') or a.get('old_string')
+        if name and 'edit' in name.lower() and isinstance(old, str):
+            for line in old.splitlines():
+                if line.strip():
+                    total += 1
+                    found += line.rstrip() in ctx
+    return (found / total if total else None), bad_json
+
+
+def one_sample(req, sets, key):
+    body = dict(req)
+    body.update(sets)
+    body['stream'] = True
+    body['stream_options'] = {'include_usage': True}
+    data = json.dumps(body).encode()
+    r = urllib.request.Request(BASE + '/v1/chat/completions', data=data, method='POST',
+                               headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
+    t0 = time.time()
+    raw = b''
+    calls = {}
+    with urllib.request.urlopen(r, timeout=3600) as resp:
+        for line in resp:
+            raw += line
+            if line.startswith(b'data:') and not line.strip().endswith(b'[DONE]'):
+                try:
+                    d = json.loads(line[5:])
+                except ValueError:
+                    continue
+                for ch in d.get('choices') or []:
+                    for tc in (ch.get('delta') or {}).get('tool_calls') or []:
+                        c = calls.setdefault(tc.get('index', 0), {'name': '', 'args': ''})
+                        fn = tc.get('function') or {}
+                        c['name'] += fn.get('name') or ''
+                        c['args'] += fn.get('arguments') or ''
+    secs = time.time() - t0
+    s = capture_mod.summarise_response(raw, True)
+    usage = s.get('usage') or {}
+    toks = usage.get('completion_tokens')
+    rtoks = (usage.get('completion_tokens_details') or {}).get('reasoning_tokens')
+    tc = [(c['name'], c['args']) for _, c in sorted(calls.items())]
+    fid, bad_json = edit_fidelity(tc, context_lines(req))
+    # The budget forces </think> at BUDGET reasoning tokens. Use the reasoning
+    # count when oMLX reports it; otherwise fall back to the total.
+    hit = (rtoks >= BUDGET - 64) if rtoks is not None else bool(toks and toks >= BUDGET)
+    return {
+        'seconds': round(secs, 1),
+        'completion_tokens': toks,
+        'reasoning_tokens': rtoks,
+        'tok_s': round(toks / secs, 1) if toks else None,
+        'reasoning_chars': s['reasoning_chars'],
+        'wait_count': s['wait_count'],
+        'budget_hit': hit,
+        'finish_reason': s['finish_reason'],
+        'tool_calls': [n for n, _ in tc],
+        'bad_tool_json': bad_json,
+        'edit_fidelity': fid,
+    }
+
+
+def cmd_list(a):
+    rows = [json.loads(l) for l in open(os.path.join(CAP, 'index.jsonl'))]
+    rows.sort(key=lambda r: r.get('reasoning_chars', 0), reverse=True)
+    sent = {json.dumps(r.get('sampling_sent'), sort_keys=True) for r in rows}
+    print(f'{len(rows)} captures. Sampling values OpenCode sent: {", ".join(sorted(sent))}')
+    for r in rows[:a.top]:
+        u = r.get('usage') or {}
+        print(f"{r['file']}  reasoning {r.get('reasoning_chars', 0):>6} chars  waits {r.get('wait_count', 0):>3}  "
+              f"tokens {u.get('completion_tokens', '?'):>5}  finish {r.get('finish_reason')}  tools {r.get('tool_calls')}")
+
+
+def cmd_run(a):
+    sets = {}
+    for kv in a.set or []:
+        k, v = kv.split('=', 1)
+        try:
+            sets[k] = json.loads(v)
+        except ValueError:
+            sets[k] = v
+    os.makedirs(OUT, exist_ok=True)
+    out = os.path.join(OUT, a.label + '.jsonl')
+    ck, ak = client_key(), admin_key()
+    for ref in a.captures:
+        req = load_capture(ref)
+        for i in range(a.n):
+            wait_idle(ak, a.idle)
+            row = {'label': a.label, 'capture': ref, 'sample': i, 'sets': sets,
+                   'time': time.strftime('%Y-%m-%dT%H:%M:%S')}
+            try:
+                row.update(one_sample(req, sets, ck))
+            except Exception as e:
+                row['error'] = str(e)[:300]
+            with open(out, 'a') as f:
+                f.write(json.dumps(row) + '\n')
+            print(f"{a.label} {ref} #{i}: {row.get('completion_tokens')} tok, waits {row.get('wait_count')}, "
+                  f"budget {row.get('budget_hit')}, fidelity {row.get('edit_fidelity')}, "
+                  f"{row.get('tok_s')} tok/s {row.get('error', '')}", flush=True)
+
+
+def med(xs):
+    xs = [x for x in xs if x is not None]
+    return round(statistics.median(xs), 2) if xs else None
+
+
+def cmd_compare(a):
+    print(f"{'label':<14}{'n':>4}{'med tok':>9}{'p90 tok':>9}{'budget%':>9}{'med waits':>11}"
+          f"{'fidelity':>10}{'bad json':>10}{'tok/s':>8}{'errors':>8}")
+    for label in a.labels:
+        rows = [json.loads(l) for l in open(os.path.join(OUT, label + '.jsonl'))]
+        ok = [r for r in rows if 'error' not in r]
+        toks = sorted(r['completion_tokens'] or 0 for r in ok)
+        p90 = toks[int(0.9 * (len(toks) - 1))] if toks else None
+        bud = 100 * sum(r['budget_hit'] for r in ok) / len(ok) if ok else 0
+        print(f"{label:<14}{len(rows):>4}{med(toks) or 0:>9}{p90 or 0:>9}{bud:>8.0f}%"
+              f"{med([r['wait_count'] for r in ok]) or 0:>11}{str(med([r['edit_fidelity'] for r in ok])):>10}"
+              f"{sum(r['bad_tool_json'] for r in ok):>10}{med([r['tok_s'] for r in ok]) or 0:>8}"
+              f"{len(rows) - len(ok):>8}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    p = sub.add_parser('list'); p.add_argument('--top', type=int, default=20); p.set_defaults(f=cmd_list)
+    p = sub.add_parser('run'); p.add_argument('label'); p.add_argument('captures', nargs='+')
+    p.add_argument('--n', type=int, default=10); p.add_argument('--set', action='append')
+    p.add_argument('--idle', type=int, default=120, help='seconds oMLX must be idle before each sample')
+    p.set_defaults(f=cmd_run)
+    p = sub.add_parser('compare'); p.add_argument('labels', nargs='+'); p.set_defaults(f=cmd_compare)
+    a = ap.parse_args()
+    a.f(a)
+
+
+if __name__ == '__main__':
+    main()

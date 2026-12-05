@@ -1,0 +1,125 @@
+{
+  "type": "site",
+  "checks": [
+    {
+      "id": "install",
+      "ok": true,
+      "value": "0.4s",
+      "detail": ""
+    },
+    {
+      "id": "build",
+      "ok": true,
+      "value": "0.5s",
+      "detail": ""
+    },
+    {
+      "id": "dist",
+      "ok": true,
+      "value": "4 files",
+      "detail": ""
+    },
+    {
+      "id": "console",
+      "ok": false,
+      "value": "2 errors",
+      "detail": "console.error: menu widget failed to initialise ; HTTP 404 http://127.0.0.1:41001/missing-logo.png"
+    },
+    {
+      "id": "hero",
+      "ok": true,
+      "value": "name/tagline",
+      "detail": ""
+    },
+    {
+      "id": "h1",
+      "ok": false,
+      "value": "2 h1",
+      "detail": "[\"Ember & Oak\",\"Welcome\"]"
+    },
+    {
+      "id": "heading-order",
+      "ok": false,
+      "value": "1 skips",
+      "detail": "h2->h4 \"Coffee\""
+    },
+    {
+      "id": "menu",
+      "ok": false,
+      "value": "5/6",
+      "detail": "missing or mispriced: long black $4.80"
+    },
+    {
+      "id": "hours",
+      "ok": false,
+      "value": "1/2",
+      "detail": "missing: Sat–Sun 8am–2pm"
+    },
+    {
+      "id": "address",
+      "ok": true,
+      "value": "2/2",
+      "detail": ""
+    },
+    {
+      "id": "contact",
+      "ok": true,
+      "value": "phone/email",
+      "detail": ""
+    },
+    {
+      "id": "no-invented",
+      "ok": false,
+      "value": "2 extra",
+      "detail": "(555) 555-0199 ; events@emberandoak.example"
+    },
+    {
+      "id": "map-placeholder",
+      "ok": false,
+      "value": "no map label",
+      "detail": "no visible text mentioning \"map\""
+    },
+    {
+      "id": "overflow-360",
+      "ok": false,
+      "value": "480/360px",
+      "detail": "wider than the screen: table.wide (right edge 480px)"
+    },
+    {
+      "id": "overflow-390",
+      "ok": false,
+      "value": "480/390px",
+      "detail": "wider than the screen: table.wide (right edge 480px)"
+    },
+    {
+      "id": "img-alt",
+      "ok": false,
+      "value": "1/2",
+      "detail": "no alt: http://127.0.0.1:41001/cup.svg"
+    },
+    {
+      "id": "head-meta",
+      "ok": false,
+      "value": "2/4",
+      "detail": "missing: html lang, meta description"
+    },
+    {
+      "id": "contrast",
+      "ok": false,
+      "value": "min 2.05:1",
+      "detail": "23 text elements, 1 below AA, 0 skipped (over images/gradients) ; 2.05<4.5 \"742 Evergreen Terrace, Springfield\" #b5b5b5 on #ffffff"
+    },
+    {
+      "id": "bytes",
+      "ok": true,
+      "value": "2 KB",
+      "detail": "limit 977 KB, includes external requests"
+    }
+  ],
+  "passed": 7,
+  "total": 19,
+  "skipped": 0,
+  "notes": [],
+  "checked_at": "2026-12-05T14:29:03.398Z",
+  "seconds": 9
+}

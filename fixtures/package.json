@@ -1,0 +1,8 @@
+{
+  "name": "oc-bench-fixtures",
+  "private": true,
+  "description": "Shared Vite install for the fixtures (resolved from fixtures/*/ via the parent node_modules)",
+  "devDependencies": {
+    "vite": "^8.4.1"
+  }
+}

@@ -1,0 +1,8 @@
+node_modules/
+captures/
+replays/
+runs/
+oc-capture.log
+__pycache__/
+.DS_Store
+fixtures/*/check.log

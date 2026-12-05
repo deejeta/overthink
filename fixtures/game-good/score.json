@@ -1,0 +1,143 @@
+{
+  "type": "game",
+  "checks": [
+    {
+      "id": "install",
+      "ok": true,
+      "value": "0.4s",
+      "detail": ""
+    },
+    {
+      "id": "build",
+      "ok": true,
+      "value": "0.4s",
+      "detail": ""
+    },
+    {
+      "id": "dist",
+      "ok": true,
+      "value": "2 files",
+      "detail": ""
+    },
+    {
+      "id": "console",
+      "ok": true,
+      "value": "0 errors",
+      "detail": ""
+    },
+    {
+      "id": "canvas",
+      "ok": true,
+      "value": "480x600",
+      "detail": ""
+    },
+    {
+      "id": "canvas-drawn",
+      "ok": true,
+      "value": "7 colours",
+      "detail": "most common colour covers 86.6% (sampled at ready and after Space)"
+    },
+    {
+      "id": "game-shape",
+      "ok": true,
+      "value": "ok",
+      "detail": ""
+    },
+    {
+      "id": "initial-state",
+      "ok": true,
+      "value": "ready/3 lives/0",
+      "detail": "want ready / 3 lives / score 0"
+    },
+    {
+      "id": "bricks-50",
+      "ok": true,
+      "value": "50",
+      "detail": ""
+    },
+    {
+      "id": "space-start",
+      "ok": true,
+      "value": "playing",
+      "detail": "state 1.5 s after holding Space for 120 ms"
+    },
+    {
+      "id": "key-right",
+      "ok": true,
+      "value": "dx 144.0px",
+      "detail": "held ArrowRight 300 ms"
+    },
+    {
+      "id": "key-left",
+      "ok": true,
+      "value": "dx -144.0px",
+      "detail": "held ArrowLeft 300 ms"
+    },
+    {
+      "id": "key-d",
+      "ok": true,
+      "value": "dx 144.0px",
+      "detail": "held d 300 ms"
+    },
+    {
+      "id": "key-a",
+      "ok": true,
+      "value": "dx -144.0px",
+      "detail": "held a 300 ms"
+    },
+    {
+      "id": "paddle-bounds",
+      "ok": true,
+      "value": "x 0..480 / 480",
+      "detail": "left edge min .. right edge max over 6 s of holding"
+    },
+    {
+      "id": "ball-moves",
+      "ok": true,
+      "value": "3450px path",
+      "detail": "601 frames in play"
+    },
+    {
+      "id": "ball-walls",
+      "ok": true,
+      "value": "0 out",
+      "detail": "x 6..474 of 480, min y 140"
+    },
+    {
+      "id": "bricks-break",
+      "ok": true,
+      "value": "4 broken, score 40",
+      "detail": "after 10 s of autopilot play"
+    },
+    {
+      "id": "miss-costs-life",
+      "ok": true,
+      "value": "lives 2",
+      "detail": "after 2.5 s; state playing"
+    },
+    {
+      "id": "game-over",
+      "ok": true,
+      "value": "over, lives 0",
+      "detail": "after 8 s of dodging"
+    },
+    {
+      "id": "restart",
+      "ok": true,
+      "value": "playing/3/0/50",
+      "detail": "state/lives/score/bricksLeft after Space"
+    },
+    {
+      "id": "frame-time",
+      "ok": true,
+      "value": "p95 16.7ms",
+      "detail": "median 16.7 ms over 180 frames (target p95 < 20 ms)"
+    }
+  ],
+  "passed": 22,
+  "total": 22,
+  "skipped": 0,
+  "notes": [],
+  "checked_at": "2026-12-05T14:30:47.895Z",
+  "seconds": 34
+}

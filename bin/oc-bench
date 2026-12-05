@@ -1,0 +1,253 @@
+#!/usr/bin/env node
+// oc-bench: run the local-model build benchmark. See docs/bench.md.
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const BENCH = path.dirname(path.dirname(fs.realpathSync(process.argv[1])));
+const RUNS = path.join(BENCH, 'runs');
+const OPENCODE = process.env.OC_BENCH_OPENCODE || path.join(os.homedir(), '.opencode', 'bin', 'opencode');
+const OC_RULES = process.env.OC_RULES || path.join(BENCH, 'bin', 'oc-rules');
+const OMLX_LOG = process.env.OC_BENCH_OMLX_LOG || path.join(os.homedir(), '.omlx', 'logs', 'server.log');
+const TYPES = ['site', 'app', 'game', 'animation'];
+// oc-rules can't detect a stack in an empty folder, so name the packs.
+const PACKS = {
+  site: 'browser,web-site',
+  app: 'browser,web-app,backend,database,security',
+  game: 'browser,games,art',
+  animation: 'browser,animation',
+};
+
+const USAGE = `usage:
+  oc-bench new <type>       make runs/<type>-<YYYYMMDD-HHMM>/ with BRIEF.md and rule packs
+  oc-bench run <type>       new + run OpenCode on the brief + scrape oMLX log + check
+  oc-bench check <dir>      (re)score a project folder (type from run.json or folder name)
+  oc-bench report           table of all runs
+  oc-bench selftest         score every fixture (bad* must fail some checks, all others must pass)
+types: ${TYPES.join(', ')}`;
+
+const die = (msg) => { console.error(`oc-bench: ${msg}`); process.exit(1); };
+const pad2 = (n) => String(n).padStart(2, '0');
+const stamp = (d) => `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}`;
+const localIso = (d) => {
+  const off = -d.getTimezoneOffset();
+  const sign = off >= 0 ? '+' : '-';
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}${sign}${pad2(Math.floor(Math.abs(off) / 60))}:${pad2(Math.abs(off) % 60)}`;
+};
+const readJson = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } };
+const checkType = (t) => { if (!TYPES.includes(t)) die(`unknown type "${t}" (want one of ${TYPES.join(', ')})`); return t; };
+
+// ------------------------------------------------------------------ new
+
+function cmdNew(type) {
+  checkType(type);
+  fs.mkdirSync(RUNS, { recursive: true });
+  const base = `${type}-${stamp(new Date())}`;
+  let dir = path.join(RUNS, base);
+  for (let i = 2; fs.existsSync(dir); i++) dir = path.join(RUNS, `${base}-${i}`);
+  fs.mkdirSync(dir);
+  const git = spawnSync('git', ['init', '-q'], { cwd: dir, stdio: 'inherit' });
+  if (git.status !== 0) die('git init failed');
+  fs.copyFileSync(path.join(BENCH, 'briefs', `${type}.md`), path.join(dir, 'BRIEF.md'));
+  const rules = spawnSync(OC_RULES, ['--packs', PACKS[type], dir], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
+  if (rules.error) die(`could not run oc-rules: ${rules.error.message}`);
+  if (rules.status !== 0) die(`oc-rules exited ${rules.status}: ${rules.stderr || rules.stdout}`);
+  process.stderr.write(rules.stdout.split('\n').map((l) => (l ? `  ${l}` : l)).join('\n'));
+  console.log(dir);
+  return dir;
+}
+
+// ------------------------------------------------------------------ run
+
+async function cmdRun(type) {
+  checkType(type);
+  if (!fs.existsSync(OPENCODE)) die(`OpenCode CLI not found at ${OPENCODE}`);
+  const dir = cmdNew(type);
+  const brief = fs.readFileSync(path.join(dir, 'BRIEF.md'), 'utf8');
+  const args = ['run', '--auto', '--title', `bench ${type}`, brief];
+  const logPath = path.join(dir, 'run.log');
+  const log = fs.openSync(logPath, 'a');
+  const start = new Date();
+  fs.writeSync(log, `# oc-bench run ${type}\n# start ${localIso(start)}\n# cmd ${OPENCODE} run --auto --title "bench ${type}" "$(cat BRIEF.md)"\n\n`);
+  console.error(`oc-bench: running OpenCode in ${dir} (started ${start.toLocaleTimeString()}); output also in run.log`);
+
+  const child = spawn(OPENCODE, args, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
+  let interrupted = false;
+  const onSig = (sig) => { interrupted = true; try { child.kill(sig); } catch { /* gone */ } };
+  process.on('SIGINT', onSig);
+  process.on('SIGTERM', onSig);
+  const tee = (stream, out) => stream.on('data', (b) => { out.write(b); try { fs.writeSync(log, b); } catch { /* ignore */ } });
+  tee(child.stdout, process.stdout);
+  tee(child.stderr, process.stderr);
+  const code = await new Promise((resolve) => {
+    child.on('exit', (c, s) => resolve(c ?? (s ? `signal ${s}` : null)));
+    child.on('error', (e) => { fs.writeSync(log, `\nspawn error: ${e.message}\n`); resolve(-1); });
+  });
+  const end = new Date();
+  fs.writeSync(log, `\n# end ${localIso(end)} exit ${code}${interrupted ? ' (interrupted)' : ''}\n`);
+  fs.closeSync(log);
+  process.removeListener('SIGINT', onSig);
+  process.removeListener('SIGTERM', onSig);
+
+  const stats = scrapeOmlx(start, end);
+  const runInfo = {
+    type, dir, brief: `briefs/${type}.md`,
+    start: localIso(start), end: localIso(end),
+    wall_seconds: Math.round((end - start) / 1000),
+    exit_code: code, interrupted,
+    ...stats,
+  };
+  fs.writeFileSync(path.join(dir, 'run.json'), JSON.stringify(runInfo, null, 2) + '\n');
+  console.error(`oc-bench: OpenCode finished in ${(runInfo.wall_seconds / 60).toFixed(1)} min, exit ${code}; ` +
+    `${stats.steps} model steps, ${stats.completion_tokens} completion tokens (${stats.completion_seconds}s of generation)` +
+    (stats.finish_reasons.length ? `, ${stats.finish_reasons.length} hit the output cap (finish=length)` : ''));
+  if (interrupted) { console.error(`oc-bench: interrupted; score it later with: oc-bench check ${dir}`); process.exit(130); }
+  await cmdCheck(dir, type);
+}
+
+// Sum oMLX "Chat completion:" lines logged between start and end. The log
+// has local timestamps like "2026-12-05 17:02:20,342". Other clients of the
+// same server during the run are counted too (the log has no session id).
+function scrapeOmlx(start, end) {
+  const out = {
+    omlx_log: OMLX_LOG, steps: 0, completion_tokens: 0, completion_seconds: 0,
+    prompt_tokens_max: 0, prompt_tokens_total: 0, finish_reasons: {}, models: [],
+  };
+  const files = [];
+  try {
+    const dirName = path.dirname(OMLX_LOG), baseName = path.basename(OMLX_LOG);
+    for (const f of fs.readdirSync(dirName)) {
+      if (f !== baseName && !f.startsWith(baseName + '.')) continue;
+      const p = path.join(dirName, f);
+      if (fs.statSync(p).mtimeMs >= start.getTime() - 1000) files.push(p);
+    }
+  } catch (e) { out.error = `could not read ${OMLX_LOG}: ${e.message}`; }
+  const lo = start.getTime() - 1000, hi = end.getTime() + 1000;
+  const models = new Set();
+  const lineRe = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)[,.](\d{3}) .*?Chat completion: (.*)$/;
+  for (const f of files) {
+    let text = '';
+    try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
+    for (const line of text.split('\n')) {
+      if (!line.includes('Chat completion:')) continue;
+      const m = line.match(lineRe);
+      if (!m) continue;
+      const t = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], +m[7]).getTime();
+      if (t < lo || t > hi) continue;
+      const rest = m[8];
+      const tok = rest.match(/(\d+) tokens in ([\d.]+)s/);
+      const prompt = rest.match(/prompt: (\d+)/);
+      const fin = rest.match(/finish_reason=(\w+)/);
+      const model = rest.match(/model=([^,]+)/);
+      out.steps++;
+      if (tok) { out.completion_tokens += +tok[1]; out.completion_seconds += +tok[2]; }
+      if (prompt) { out.prompt_tokens_total += +prompt[1]; out.prompt_tokens_max = Math.max(out.prompt_tokens_max, +prompt[1]); }
+      if (fin) out.finish_reasons[fin[1]] = (out.finish_reasons[fin[1]] || 0) + 1;
+      if (model) models.add(model[1].trim());
+    }
+  }
+  out.completion_seconds = Math.round(out.completion_seconds * 10) / 10;
+  out.models = [...models];
+  return out;
+}
+
+// ---------------------------------------------------------------- check
+
+function cmdCheck(dirArg, typeArg) {
+  if (!dirArg) die('usage: oc-bench check <dir> [--type <type>]');
+  const dir = path.resolve(dirArg);
+  if (!fs.existsSync(dir)) die(`no such folder: ${dir}`);
+  const runInfo = readJson(path.join(dir, 'run.json'));
+  const fromName = path.basename(dir).split('-')[0];
+  const type = typeArg || (runInfo && runInfo.type) || (TYPES.includes(fromName) ? fromName : null);
+  if (!type) die(`can't tell the type of ${dir}; pass --type <${TYPES.join('|')}>`);
+  checkType(type);
+  const logPath = path.join(dir, 'check.log');
+  const log = fs.openSync(logPath, 'w');
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [path.join(BENCH, 'checks', `${type}.mjs`), dir], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const tee = (s, o) => s.on('data', (b) => { o.write(b); try { fs.writeSync(log, b); } catch { /* ignore */ } });
+    tee(child.stdout, process.stdout);
+    tee(child.stderr, process.stderr);
+    const fwd = (sig) => { try { child.kill(sig); } catch { /* gone */ } };
+    process.on('SIGINT', fwd);
+    child.on('exit', (code) => {
+      process.removeListener('SIGINT', fwd);
+      fs.closeSync(log);
+      resolve(code);
+    });
+  });
+}
+
+// --------------------------------------------------------------- report
+
+function cmdReport() {
+  if (!fs.existsSync(RUNS)) { console.log('no runs yet'); return; }
+  const rows = [];
+  for (const name of fs.readdirSync(RUNS).sort()) {
+    const dir = path.join(RUNS, name);
+    if (!fs.statSync(dir).isDirectory()) continue;
+    const r = readJson(path.join(dir, 'run.json')) || {};
+    const s = readJson(path.join(dir, 'score.json'));
+    const m = name.match(/^(\w+)-(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)/);
+    const failed = s ? s.checks.filter((c) => c.ok !== true).map((c) => c.id) : [];
+    rows.push([
+      r.type || (m ? m[1] : '?'),
+      m ? `${m[2]}-${m[3]}-${m[4]} ${m[5]}:${m[6]}` : '?',
+      s ? `${s.passed}/${s.total}` : '-',
+      r.wall_seconds !== undefined ? (r.wall_seconds / 60).toFixed(1) : '-',
+      r.completion_tokens !== undefined ? String(r.completion_tokens) : '-',
+      r.steps !== undefined ? String(r.steps) : '-',
+      name,
+      failed.length ? failed.slice(0, 6).join(',') + (failed.length > 6 ? `,+${failed.length - 6}` : '') : (s ? '' : 'not checked'),
+    ]);
+  }
+  if (!rows.length) { console.log('no runs yet'); return; }
+  const head = ['type', 'date', 'passed', 'min', 'tokens', 'steps', 'run', 'not passed'];
+  const w = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
+  const line = (r) => r.map((c, i) => (i === r.length - 1 ? c : c.padEnd(w[i]))).join('  ');
+  console.log(line(head));
+  console.log(line(w.map((n) => '-'.repeat(n))));
+  for (const r of rows) console.log(line(r));
+}
+
+// ------------------------------------------------------------- selftest
+
+async function cmdSelftest() {
+  const results = [];
+  // fixtures/<type>-<name>: names starting with "bad" must fail something,
+  // every other fixture must pass every check.
+  const names = fs.readdirSync(path.join(BENCH, 'fixtures')).filter((n) => {
+    const t = n.split('-')[0];
+    return TYPES.includes(t) && n.includes('-') && fs.statSync(path.join(BENCH, 'fixtures', n)).isDirectory();
+  }).sort((a, b) => TYPES.indexOf(a.split('-')[0]) - TYPES.indexOf(b.split('-')[0]) || a.localeCompare(b));
+  for (const name of names) {
+    const [type, ...rest] = name.split('-');
+    const bad = rest.join('-').startsWith('bad');
+    const dir = path.join(BENCH, 'fixtures', name);
+    console.log(`\n=== ${name}`);
+    await cmdCheck(dir, type);
+    const s = readJson(path.join(dir, 'score.json'));
+    const failed = s ? s.checks.filter((c) => c.ok !== true).map((c) => c.id) : ['no score.json'];
+    const ok = bad ? failed.length > 0 : failed.length === 0;
+    results.push([name, s ? `${s.passed}/${s.total}` : '-', ok ? 'as expected' : 'UNEXPECTED', failed.join(', ')]);
+  }
+  console.log('\nfixture           passed  verdict      not passed');
+  for (const r of results) console.log(`${r[0].padEnd(17)} ${r[1].padEnd(7)} ${r[2].padEnd(12)} ${r[3]}`);
+  process.exitCode = results.every((r) => r[2] === 'as expected') ? 0 : 1;
+}
+
+// ----------------------------------------------------------------- main
+
+const [cmd, ...rest] = process.argv.slice(2);
+const flag = (name) => { const i = rest.indexOf(name); if (i < 0) return null; const v = rest[i + 1]; rest.splice(i, 2); return v; };
+switch (cmd) {
+  case 'new': cmdNew(rest[0]); break;
+  case 'run': await cmdRun(rest[0]); break;
+  case 'check': { const t = flag('--type'); await cmdCheck(rest[0], t); break; }
+  case 'report': cmdReport(); break;
+  case 'selftest': await cmdSelftest(); break;
+  case undefined: case '-h': case '--help': case 'help': console.log(USAGE); break;
+  default: die(`unknown command "${cmd}"\n${USAGE}`);
+}

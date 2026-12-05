@@ -1,0 +1,34 @@
+// ~/.config/opencode/opencode.jsonc for a local model served by oMLX.
+// Copy it there, then put an oMLX API key (an inference-only sub key is best)
+// in ~/.config/opencode/omlx.key with `chmod 600`.
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "omlx": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "oMLX (local)",
+      "options": {
+        // :8000 is oMLX. Use :8001 to go through bin/oc-capture.
+        "baseURL": "http://127.0.0.1:8000/v1",
+        // {file:} needs an absolute path: replace YOU with your username.
+        "apiKey": "{file:/Users/YOU/.config/opencode/omlx.key}"
+      },
+      "models": {
+        // The key is the model alias set in oMLX's per-model settings.
+        "qwen4-35b": {
+          "name": "Qwen4 35B-A3B (local)",
+          "tool_call": true,
+          "reasoning": true,
+          // OpenCode reserves `output` from `context`, so usable input is
+          // context - output (here ~115K). Compaction starts near that.
+          "limit": { "context": 131072, "output": 16384 }
+        }
+      }
+    }
+  },
+  "model": "omlx/qwen4-35b",
+  "small_model": "omlx/qwen4-35b",
+  // OpenCode 2's vLLM discovery polls :8000 without a key every 30 s, which
+  // fills oMLX's log with 401s. This turns that plugin off.
+  "plugins": ["-opencode.provider.vllm"]
+}

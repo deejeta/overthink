@@ -1,0 +1,6 @@
+{
+  "name": "animation-fade",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "vite build" }
+}

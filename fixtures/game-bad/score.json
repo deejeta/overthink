@@ -1,0 +1,143 @@
+{
+  "type": "game",
+  "checks": [
+    {
+      "id": "install",
+      "ok": true,
+      "value": "0.3s",
+      "detail": ""
+    },
+    {
+      "id": "build",
+      "ok": true,
+      "value": "0.4s",
+      "detail": ""
+    },
+    {
+      "id": "dist",
+      "ok": true,
+      "value": "2 files",
+      "detail": ""
+    },
+    {
+      "id": "console",
+      "ok": true,
+      "value": "0 errors",
+      "detail": ""
+    },
+    {
+      "id": "canvas",
+      "ok": true,
+      "value": "480x600",
+      "detail": ""
+    },
+    {
+      "id": "canvas-drawn",
+      "ok": true,
+      "value": "7 colours",
+      "detail": "most common colour covers 87.8% (sampled at ready and after Space)"
+    },
+    {
+      "id": "game-shape",
+      "ok": true,
+      "value": "ok",
+      "detail": ""
+    },
+    {
+      "id": "initial-state",
+      "ok": true,
+      "value": "ready/3 lives/0",
+      "detail": "want ready / 3 lives / score 0"
+    },
+    {
+      "id": "bricks-50",
+      "ok": false,
+      "value": "45",
+      "detail": ""
+    },
+    {
+      "id": "space-start",
+      "ok": true,
+      "value": "playing",
+      "detail": "state 1.5 s after holding Space for 120 ms"
+    },
+    {
+      "id": "key-right",
+      "ok": true,
+      "value": "dx 144.0px",
+      "detail": "held ArrowRight 300 ms"
+    },
+    {
+      "id": "key-left",
+      "ok": false,
+      "value": "dx 0.0px",
+      "detail": "held ArrowLeft 300 ms"
+    },
+    {
+      "id": "key-d",
+      "ok": true,
+      "value": "dx 56.0px",
+      "detail": "held d 300 ms"
+    },
+    {
+      "id": "key-a",
+      "ok": true,
+      "value": "dx -152.1px",
+      "detail": "held a 300 ms"
+    },
+    {
+      "id": "paddle-bounds",
+      "ok": true,
+      "value": "x 208..480 / 480",
+      "detail": "left edge min .. right edge max over 6 s of holding"
+    },
+    {
+      "id": "ball-moves",
+      "ok": true,
+      "value": "3628px path",
+      "detail": "601 frames in play"
+    },
+    {
+      "id": "ball-walls",
+      "ok": true,
+      "value": "0 out",
+      "detail": "x 6..474 of 480, min y 6"
+    },
+    {
+      "id": "bricks-break",
+      "ok": true,
+      "value": "29 broken, score 240",
+      "detail": "after 10 s of autopilot play"
+    },
+    {
+      "id": "miss-costs-life",
+      "ok": false,
+      "value": "lives 3",
+      "detail": "ball got past the paddle 1 times in 18 s without a life lost"
+    },
+    {
+      "id": "game-over",
+      "ok": false,
+      "value": "playing, lives 3",
+      "detail": "after 18 s of dodging"
+    },
+    {
+      "id": "restart",
+      "ok": null,
+      "value": "-",
+      "detail": "never reached game over"
+    },
+    {
+      "id": "frame-time",
+      "ok": true,
+      "value": "p95 16.7ms",
+      "detail": "median 16.7 ms over 180 frames (target p95 < 20 ms)"
+    }
+  ],
+  "passed": 17,
+  "total": 22,
+  "skipped": 1,
+  "notes": [],
+  "checked_at": "2026-12-05T14:30:14.122Z",
+  "seconds": 43
+}

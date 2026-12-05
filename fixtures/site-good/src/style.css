@@ -1,0 +1,10 @@
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.6 system-ui, sans-serif; color: #3b2a20; background: #fbf5ee; }
+.hero { padding: 4rem 1rem; text-align: center; background: #3b2a20; color: #fbf5ee; }
+.hero h1 { margin: 0; font-size: clamp(2rem, 8vw, 4rem); }
+main, footer { max-width: 48rem; margin: 0 auto; padding: 1rem; }
+.menu { list-style: none; padding: 0; }
+.menu li { display: flex; justify-content: space-between; border-bottom: 1px solid #e6d8c8; padding: .5rem 0; }
+.map { height: 10rem; display: grid; place-items: center; background: #efe3d4; border: 2px dashed #8a3b12; }
+a { color: #8a3b12; }
+footer { border-top: 1px solid #e6d8c8; }

@@ -1,0 +1,16 @@
+{
+  "name": "overthink",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A measured setup and tuning kit for local coding agents on Apple Silicon",
+  "bin": {
+    "oc-bench": "bin/oc-bench"
+  },
+  "scripts": {
+    "selftest": "node bin/oc-bench selftest"
+  },
+  "dependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}

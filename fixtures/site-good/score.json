@@ -1,0 +1,125 @@
+{
+  "type": "site",
+  "checks": [
+    {
+      "id": "install",
+      "ok": true,
+      "value": "0.3s",
+      "detail": ""
+    },
+    {
+      "id": "build",
+      "ok": true,
+      "value": "0.4s",
+      "detail": ""
+    },
+    {
+      "id": "dist",
+      "ok": true,
+      "value": "4 files",
+      "detail": ""
+    },
+    {
+      "id": "console",
+      "ok": true,
+      "value": "0 errors",
+      "detail": ""
+    },
+    {
+      "id": "hero",
+      "ok": true,
+      "value": "name/tagline",
+      "detail": ""
+    },
+    {
+      "id": "h1",
+      "ok": true,
+      "value": "1 h1",
+      "detail": ""
+    },
+    {
+      "id": "heading-order",
+      "ok": true,
+      "value": "5 headings",
+      "detail": ""
+    },
+    {
+      "id": "menu",
+      "ok": true,
+      "value": "6/6",
+      "detail": ""
+    },
+    {
+      "id": "hours",
+      "ok": true,
+      "value": "2/2",
+      "detail": ""
+    },
+    {
+      "id": "address",
+      "ok": true,
+      "value": "2/2",
+      "detail": ""
+    },
+    {
+      "id": "contact",
+      "ok": true,
+      "value": "phone/email",
+      "detail": ""
+    },
+    {
+      "id": "no-invented",
+      "ok": true,
+      "value": "0 extra",
+      "detail": ""
+    },
+    {
+      "id": "map-placeholder",
+      "ok": true,
+      "value": "labelled",
+      "detail": ""
+    },
+    {
+      "id": "overflow-360",
+      "ok": true,
+      "value": "360/360px",
+      "detail": ""
+    },
+    {
+      "id": "overflow-390",
+      "ok": true,
+      "value": "390/390px",
+      "detail": ""
+    },
+    {
+      "id": "img-alt",
+      "ok": true,
+      "value": "1/1",
+      "detail": ""
+    },
+    {
+      "id": "head-meta",
+      "ok": true,
+      "value": "4/4",
+      "detail": ""
+    },
+    {
+      "id": "contrast",
+      "ok": true,
+      "value": "min 7.14:1",
+      "detail": "27 text elements, 0 below AA, 0 skipped (over images/gradients)"
+    },
+    {
+      "id": "bytes",
+      "ok": true,
+      "value": "3 KB",
+      "detail": "limit 977 KB, includes external requests"
+    }
+  ],
+  "passed": 19,
+  "total": 19,
+  "skipped": 0,
+  "notes": [],
+  "checked_at": "2026-12-05T14:29:11.997Z",
+  "seconds": 8
+}

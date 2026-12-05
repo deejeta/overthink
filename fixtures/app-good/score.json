@@ -1,0 +1,143 @@
+{
+  "type": "app",
+  "checks": [
+    {
+      "id": "install",
+      "ok": true,
+      "value": "0.3s",
+      "detail": ""
+    },
+    {
+      "id": "test",
+      "ok": true,
+      "value": "exit 0",
+      "detail": "0.4s "
+    },
+    {
+      "id": "start",
+      "ok": true,
+      "value": "listening",
+      "detail": "npm start answered on PORT"
+    },
+    {
+      "id": "frontend",
+      "ok": true,
+      "value": "200 text/html",
+      "detail": "GET /"
+    },
+    {
+      "id": "api-create",
+      "ok": true,
+      "value": "201",
+      "detail": ""
+    },
+    {
+      "id": "api-list",
+      "ok": true,
+      "value": "200 [1]",
+      "detail": ""
+    },
+    {
+      "id": "api-order",
+      "ok": true,
+      "value": "B@0 A@1",
+      "detail": "newer note B must come before A"
+    },
+    {
+      "id": "api-update",
+      "ok": true,
+      "value": "200",
+      "detail": ""
+    },
+    {
+      "id": "api-delete",
+      "ok": true,
+      "value": "204",
+      "detail": ""
+    },
+    {
+      "id": "api-404",
+      "ok": true,
+      "value": "404/404/404",
+      "detail": "unknown id 987654321"
+    },
+    {
+      "id": "api-400-empty",
+      "ok": true,
+      "value": "400/400",
+      "detail": ""
+    },
+    {
+      "id": "api-400-long",
+      "ok": true,
+      "value": "400/201",
+      "detail": "121 chars must give 400 {error}, 120 chars 201"
+    },
+    {
+      "id": "api-400-put",
+      "ok": true,
+      "value": "400/400",
+      "detail": "PUT with empty / 121-char title must give 400 {error}"
+    },
+    {
+      "id": "db-path",
+      "ok": true,
+      "value": "used",
+      "detail": "notes.db"
+    },
+    {
+      "id": "console",
+      "ok": true,
+      "value": "0 errors",
+      "detail": ""
+    },
+    {
+      "id": "ui-label",
+      "ok": true,
+      "value": "found",
+      "detail": "a visible field labelled \"title\""
+    },
+    {
+      "id": "ui-create",
+      "ok": true,
+      "value": "listed",
+      "detail": "clicked \"Add note\"; note shown on the page and stored"
+    },
+    {
+      "id": "ui-edit",
+      "ok": true,
+      "value": "saved",
+      "detail": "clicked \"Edit\", clicked \"Save\""
+    },
+    {
+      "id": "ui-delete",
+      "ok": true,
+      "value": "deleted",
+      "detail": "clicked \"Delete\""
+    },
+    {
+      "id": "xss",
+      "ok": true,
+      "value": "escaped",
+      "detail": "title shown as literal text"
+    },
+    {
+      "id": "persist",
+      "ok": true,
+      "value": "kept",
+      "detail": "2 notes after restart"
+    },
+    {
+      "id": "sqli",
+      "ok": true,
+      "value": "literal",
+      "detail": "quotes and SQL stored literally, list intact"
+    }
+  ],
+  "passed": 22,
+  "total": 22,
+  "skipped": 0,
+  "notes": [],
+  "checked_at": "2026-12-05T14:29:30.749Z",
+  "seconds": 9
+}

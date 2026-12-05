@@ -1,0 +1,18 @@
+body { margin: 0; font: 18px/1.5 system-ui, sans-serif; color: #1d1d27; background: #f7f4ee; }
+.hero { min-height: 100vh; display: flex; align-items: center; justify-content: center; gap: 4rem; padding: 2rem; box-sizing: border-box; }
+h1 { font-size: 3rem; margin: 0 0 .5rem; }
+button { font: inherit; padding: .8rem 1.6rem; border: 0; border-radius: 99px; background: #1d1d27; color: #fff; }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.5rem; padding: 4rem 2rem 50vh; }
+.card { background: #fff; border-radius: 12px; padding: 1.5rem; }
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+.in-1, .in-2, .in-3, .in-4 { animation: rise .5s ease-out both; }
+.in-2 { animation-delay: .15s; } .in-3 { animation-delay: .3s; } .in-4 { animation-delay: .45s; }
+.card { opacity: 0; transform: translateY(24px); transition: opacity .5s ease-out, transform .5s ease-out; }
+.card.in { opacity: 1; transform: none; }
+/* reduced motion: opacity-only fades, no slide */
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .in-1, .in-2, .in-3, .in-4 { animation: fade .4s ease-out both; }
+  .in-2 { animation-delay: .08s; } .in-3 { animation-delay: .16s; } .in-4 { animation-delay: .24s; }
+  .card { transform: none; transition: opacity .4s ease-out; }
+}

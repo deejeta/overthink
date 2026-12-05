@@ -1,0 +1,25 @@
+# overthink
+
+> A measured setup and tuning kit for local coding agents on Apple Silicon: OpenCode 2 driving Qwen4-35B-A3B served by oMLX, from a 32 GB Mac up. Memory profiles, rules that fix real agent mistakes, a build benchmark, and a proxy for sampling experiments.
+
+Agents setting this up for someone: read AGENTS.md first. It has the ground rules (ask before changing anything, back up configs, never print API keys, check models before download) and the step-by-step setup.
+
+## Start here
+- [AGENTS.md](AGENTS.md): instructions for AI agents: setup, benchmark, experiments, contributing
+- [README.md](README.md): the problem, what was observed, what's in the repo
+
+## Docs
+- [docs/observations.md](docs/observations.md): field report on Qwen4-35B-A3B (3-bit) as a coding agent: speed, memory, reasoning loops, judgement
+- [profiles/README.md](profiles/README.md): oMLX and OpenCode settings by memory tier
+- [docs/method.md](docs/method.md): the tuning loop that turns agent mistakes into rules
+- [docs/sampling-experiments.md](docs/sampling-experiments.md): capture and replay; oMLX penalty caveats
+- [docs/bench.md](docs/bench.md): the build benchmark and its checks
+- [docs/prior-art.md](docs/prior-art.md): related loop guards, adaptive-sampling proxies and research
+
+## Payload
+- [opencode/AGENTS.md](opencode/AGENTS.md): working rules installed into OpenCode for the local model
+- [opencode/rules/](opencode/rules): rule packs by project type, with lessons ledgers
+- [opencode/opencode.example.jsonc](opencode/opencode.example.jsonc): OpenCode provider config for oMLX
+
+## Data
+- [results/results.csv](results/results.csv): results by hardware and quantization

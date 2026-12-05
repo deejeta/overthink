@@ -74,6 +74,7 @@ Full field report: **[docs/observations.md](docs/observations.md)**. In short:
 | [bin/oc-replay](docs/sampling-experiments.md) | Replays the prompts that looped, 10× per setting, and measures think length, budget hits, loop words, **edit fidelity** and speed | 2, 4 |
 | [docs/method.md](docs/method.md) | The tuning loop: plan with numbers, fresh session per stage, review against the running app, score, turn each miss into a rule | 3 |
 | [docs/prior-art.md](docs/prior-art.md) | Existing loop guards, adaptive-sampling proxies and the research behind them | |
+| [AGENTS.md](AGENTS.md), [llms.txt](llms.txt) | Instructions for AI agents setting this up for you | |
 
 ### Why the replay tool matters
 
@@ -110,6 +111,37 @@ settings that can: [docs/sampling-experiments.md](docs/sampling-experiments.md).
    npm install && npm run selftest       # every check against good and bad fixtures
    bin/oc-bench run site                 # the model builds the brief; scored automatically
    ```
+
+## For your agents
+
+Point your coding agent (Claude Code, OpenCode, Codex, Cursor…) at this repo
+and it will find [AGENTS.md](AGENTS.md); Claude Code reads it through
+`CLAUDE.md`, and web-browsing agents can start from [llms.txt](llms.txt). It
+gives the agent the setup steps and the ground rules:
+
+- ask before changing anything outside the repo
+- back up and merge your existing config, never overwrite it
+- never print API keys
+- check models before downloading them
+- don't run benchmarks while your agent is working
+
+Prompts that work:
+
+```text
+Clone this repo, read its AGENTS.md, and set up a local coding agent on this
+Mac using the profile that fits my memory. Ask me before each change.
+```
+
+```text
+Using this repo's AGENTS.md: install its OpenCode rules into my existing
+config (back up first), then run oc-rules on ~/code/my-project.
+```
+
+```text
+Using this repo, capture my OpenCode traffic for a day, then replay the
+prompts that looped with the penalty arms from docs/sampling-experiments.md
+and add a row to results/results.csv.
+```
 
 ## Bigger Macs
 

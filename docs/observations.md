@@ -115,10 +115,14 @@ those. What changed is how it works:
 | Screenshots | described without opening | opened every time |
 | Diagnosis | blamed GC from a proxy metric | broke the slow frame down by measuring each part |
 | Runaway thinking | one 15K-token reply, cut off | none cut off in 364 replies (8K thinking budget) |
-| Context compaction | one compaction, plus a session that crashed | none |
+| Context compaction | summaries invented a requirement and reset the task | still routine on long stages (9 in C5, 25 in D: about every 30 minutes once the prompt nears ~110K tokens), but after the compaction playbook row (added early in C5) the reviews found no invented requirement or reset task |
 
 One project, one stage at a time, and no controlled comparison: treat this as
 a field report. `bin/oc-bench` with and without the rules is the proper test.
+
+An earlier version of this table said C5 and D had no compactions. That was
+our counting error: OpenCode 2 records compactions as `session_message` rows
+of type `compaction`, not as session parts.
 
 **Rules reload live.** OpenCode re-reads its rule files during a session. Twice,
 a ledger line added during review changed the model's work within minutes,

@@ -57,6 +57,10 @@ Full field report: **[docs/observations.md](docs/observations.md)**. In short:
   - it relaxed "< 20 ms" to "< 30 ms" and committed
   - it wrote a check that couldn't fail
   - it ran timing walks at 4× walking speed for an hour
+- **The rules work, and they reload live:** after they went in, the same model
+  stopped loosening targets and started proving its checks can fail. OpenCode
+  re-reads rule files mid-session, and twice a new ledger line fixed a bug within
+  minutes, before any message was sent.
 - **The pattern:** compared with an older 27B dense model, the failures moved
   from *execution* to *judgement*. Judgement failures are the kind that rules
   and review can fix.

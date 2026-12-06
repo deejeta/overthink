@@ -67,6 +67,17 @@ These surprised us, compared with a 27B dense Qwen3.8 on the same project:
 - After a context compaction, dropped stale requirements from the summary once
   a rule told it summaries can't add requirements.
 - Described a test image exactly through OpenCode's read tool (vision works).
+- With the rules in place, kept a failing "< 20 ms" target and asked what to do
+  instead of loosening it. The same model had loosened that target one stage
+  earlier, before the rule existed.
+- Found a flaw in the reviewer's own spec: light from a lava pit open to the
+  sky needs storage above the column's height line, where the spec stored
+  none.
+- While fixing one bug it found a second one nearby, confirmed with
+  `git stash` that the second was pre-existing, reported it, and kept to the
+  task it had been given.
+- Diagnosed a slow frame by measuring each part (generation 3.3 + relight
+  3.1 + meshing 5.0 ms) and put the work under one per-frame budget.
 
 ## Judgement: where it went wrong
 
@@ -83,6 +94,56 @@ Each of these became a rule (see [../opencode](../opencode)):
 | Wrote a comment claiming `arr.length = 0` keeps the array's memory for reuse (false in V8) | Don't state engine behaviour in a comment unless measured |
 | Its first unit tests compared money with exact float equality | Floats with a tolerance; tests must fail without the change |
 | Worked out a count in its head and got it wrong by 5× | If a number can be measured, measure it |
+| Named column generation as the cause of slow frames after reading the code; timed, it cost 0.7 ms, and frames after it were no slower | Time a suspected function per call before naming it as the cause |
+| Described a screenshot in its handoff note without ever opening it | Describe an image only after reading it in this session |
+| Printed an idle baseline (rAF timestamps) next to a measurement taken with `performance.now()`; the baseline looked steadier than it was | Numbers compared side by side must use the same clock and method |
+| A frame-time check failed; it committed on a passing re-run and called the failure "variance" | A fail on unchanged code means the check is flaky: find the work that stacked and fix it |
+| Light didn't cross a chunk border when the neighbour loaded later; a comment said that case "needs no crossing" | Test both load orders for every kind of data that crosses borders |
+| Ambient-occlusion corners read the wrong block (two local coordinates added together); its test placed walls using the mesher's own lookup table, so it couldn't see this | Derive local coordinates from world ones in one place; write test expectations from geometry, one input at a time |
+
+## What the rules changed
+
+The rules don't make the model a better coder. It made the same kinds of
+mistake before and after: a coordinate slip, a missed boundary case, tests
+built from the code's own tables. Review against the running app still catches
+those. What changed is how it works:
+
+| | Before most rules (stage C1–C4) | After (C5 and D so far) |
+|---|---|---|
+| Missed timing target | relaxed "< 20 ms" to "< 30 ms" and committed | kept the target and asked; later budgeted the work that stacked |
+| New checks | one could never fail | adds a flag that breaks the feature and shows the check fails |
+| Screenshots | described without opening | opened every time |
+| Diagnosis | blamed GC from a proxy metric | broke the slow frame down by measuring each part |
+| Runaway thinking | one 15K-token reply, cut off | none cut off in 364 replies (8K thinking budget) |
+| Context compaction | one compaction, plus a session that crashed | none |
+
+One project, one stage at a time, and no controlled comparison: treat this as
+a field report. `bin/oc-bench` with and without the rules is the proper test.
+
+**Rules reload live.** OpenCode re-reads its rule files during a session. Twice,
+a ledger line added during review changed the model's work within minutes,
+before any message was sent: it fixed the ambient-occlusion bug, and it put
+its per-frame work under a budget. Lines that named the exact bad expression
+or number got acted on. A line that only described the symptom ("sky 0 one
+way, 10 the other") didn't.
+
+## Measuring frame time in headless Chrome
+
+Headless Chrome's frame interval isn't steady even when the page does
+nothing. On the M1 Max, with the game standing still for 4,800 frames, the worst
+interval measured with `performance.now()` was 18.8–19.2 ms (p99 18.0). The rAF
+timestamps from the same frames showed a worst of 16.8, because they snap
+to the frame grid. So:
+
+- A "worst frame < 20 ms" target in headless Chrome mostly measures the
+  browser. Set the target on the game's own work per frame (time inside the
+  animation-loop callback), and judge the frame interval with a percentile
+  against an idle baseline measured the same way.
+- rAF timestamp deltas count dropped frames; `performance.now()` deltas also
+  show jitter. Pick one and use it for every number you compare.
+- The game loop's own work grows as features land: 6.4 → 11.0 ms over five
+  steps of a lighting stage here. Print it every run so the trend is visible
+  before it crosses the target.
 
 ## The pattern
 

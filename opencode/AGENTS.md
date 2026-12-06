@@ -137,5 +137,6 @@ fixing them, never the next stage.
 | The conversation starts with a summary (you were compacted) | Run `git status` and read the last `PROGRESS.md` entry before acting. Where they disagree with the summary, trust them. |
 | The user changes your task | Write the new task under "Next" in `PROGRESS.md` before starting it, so a compaction can't bring back the old one. |
 | You need a number you could measure (a count, size or timing) | Measure it with a command or a log line. Don't work it out in your head. |
+| A check fails, then passes when you re-run it with no code change | It is flaky, not passing. Report both runs, find which work made the failing frame or result, and fix that before you commit. A passing re-run is not evidence. |
 | A phase is verified | Commit it (section 10) and add the `PROGRESS.md` entry (section 9). |
 | A phase is done and the session has been long | Write the handoff note and suggest the user start a fresh session for the next phase. |

@@ -65,7 +65,9 @@ doesn't build scores 2/19, not 2/2.
   score 0, 50 bricks, Space → `playing`, ArrowRight/ArrowLeft/D/A each move the paddle, paddle
   stays inside when held 3 s each way, ball moves and stays inside the side/top walls for 10 s of
   autopilot play, bricks break and score rises, a missed ball costs one life, three misses →
-  `over`, Space restarts with fresh values, rAF frame time p95 < 20 ms over 3 s of play.
+  `over`, Space restarts with fresh values, rAF frame time p95 < 20 ms over 3 s of play
+  (rAF timestamps snap to the frame grid, so this counts dropped frames, not jitter; see
+  [observations](observations.md#measuring-frame-time-in-headless-chrome)).
 - **animation** (16): headline (first h1), subtext (first `<p>` after it), "Pre-order" button and
   lamp (largest svg near the top) found; lamp is inline `<svg viewBox>` or an SVG file; something
   is still fading 100 ms after DOMContentLoaded; nothing is shown, hidden, then animated (flash);

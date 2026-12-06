@@ -59,6 +59,20 @@ If a rule doesn't move its column, rewrite or remove it.
 - Seams: two files that must agree (a constant and its use, a layout and its
   test).
 - "Done" while a target is still failing.
+- A pass on a re-run after a fail, with no code change (a flaky check).
+- Tests whose expected values come from the code's own tables or constants.
+- Results that depend on order (which chunk, column or file was processed
+  first). Test both orders.
+- Two numbers compared side by side but measured with different clocks or
+  methods.
+
+## Rules reload live
+
+OpenCode re-reads `AGENTS.md` and the rule packs during a session, so a ledger
+line written during review can reach the model before you send any message.
+Lines that name the exact bad expression, number or file get acted on; lines
+that only describe a symptom mostly don't. Write ledger lines as if the model
+will read them in the next minute, because it may.
 
 ## Why not just a better prompt
 

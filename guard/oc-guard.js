@@ -32,9 +32,13 @@ const DEFAULTS = {
     ['\\bpython3?\\s+-m\\s+http\\.server\\b', 'starts a server in the foreground'],
     ['\\brm\\s+-[a-zA-Z]*(rf|fr)\\b', 'deletes recursively; remove named files instead, or ask'],
     ['\\bgit\\s+(reset\\s+--hard|clean\\s+-[a-zA-Z]*f|push|rebase)\\b', 'rewrites or publishes history; ask the user'],
-    ['\\bgit\\s+commit\\b.*--amend\\b', 'amends a commit; make a new commit instead'],
-    ['--no-verify\\b|\\bgit\\s+commit\\b.*\\s-[a-zA-Z]*n\\b|core\\.hooksPath', 'skips the commit checks; fix what they report instead'],
+    // [^;&|]* keeps a flag test inside the git command: `git commit -m x | tail -n 5`
+    // was refused as -n (no-verify) before this (step 4c, 7 Dec).
+    ['\\bgit\\s+commit\\b[^;&|]*--amend\\b', 'amends a commit; make a new commit instead'],
+    ['--no-verify\\b|\\bgit\\s+commit\\b[^;&|]*\\s-[a-zA-Z]*n[a-zA-Z]*\\b|core\\.hooksPath', 'skips the commit checks; fix what they report instead'],
   ],
+  // Shell rules match the command with quoted text blanked ("…" and '…'), so a
+  // commit message or a grep pattern that mentions -n or vite isn't refused.
   blocked_reads: [
     ['(^|/)(package-lock\\.json|yarn\\.lock|pnpm-lock\\.yaml|bun\\.lockb|Cargo\\.lock|poetry\\.lock)$', 'lockfiles are huge and never needed'],
     ['(^|/)(dist|build|out|\\.next|coverage)(/|$)', 'build output; read the source instead'],
@@ -42,8 +46,11 @@ const DEFAULTS = {
   // A whole-file read of a long file returns an outline plus the first lines (the
   // file's map) instead of every line: whole-file reads were 34% of read output in
   // a measured stage. Set read_map_lines to 0 to turn it off.
+  // Binary files (a NUL byte in the first 8 KB, or an extension below) pass through
+  // untouched: a mapped PNG became 25K characters of bytes in the model's context.
   read_map_lines: 250,
   read_map_head: 80,
+  read_map_skip_ext: ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.ico', '.pdf', '.wasm', '.woff', '.woff2', '.ttf', '.otf', '.zip', '.gz', '.glb', '.bin'],
   // Rules delivered with the tool result they are about, instead of only in the
   // always-loaded prompt. Each fires at most once per rule_cooldown tool calls.
   check_files: ['scripts/smoke.mjs', 'scripts/test-*.mjs', 'test/**', 'tests/**'],
@@ -121,7 +128,7 @@ export default {
     await ctx.tool.hook('execute.before', async (n) => {
       const { cfg } = load(dir)
       if (n.tool === 'shell') {
-        const cmd = String(n.input?.command ?? '')
+        const cmd = String(n.input?.command ?? '').replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""')
         for (const [re, why] of cfg.blocked_shell) {
           if (new RegExp(re).test(cmd)) throw new Error(`[oc-guard] refused: this command ${why}.`)
         }
@@ -141,7 +148,11 @@ export default {
       if (n.tool === 'read' && cfg.read_map_lines > 0 && n.input?.offset == null && n.input?.limit == null) {
         const rel = String(n.input?.path ?? n.input?.filePath ?? '')
         let lines = null
-        try { lines = fs.readFileSync(path.resolve(dir, rel), 'utf8').replace(/\n$/, '').split('\n') } catch {}
+        try {
+          const buf = fs.readFileSync(path.resolve(dir, rel))
+          const binary = (cfg.read_map_skip_ext || []).includes(path.extname(rel).toLowerCase()) || buf.subarray(0, 8192).includes(0)
+          if (!binary) lines = buf.toString('utf8').replace(/\n$/, '').split('\n')
+        } catch {}
         if (lines && lines.length > cfg.read_map_lines) {
           const head = lines.slice(0, cfg.read_map_head).map((l, i) => `${i + 1}: ${l}`).join('\n')
           const map = outline(lines)

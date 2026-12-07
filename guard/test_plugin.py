@@ -31,6 +31,10 @@ SCRIPT = [
     ["edit", {"path": "scripts/smoke.mjs", "oldString": "x < 12", "newString": "x < 14"}],
     ["write", {"path": "c.js", "content": "// order does not matter here\nexport const c = 1\n"}],
     ["shell", {"command": "npm test"}],
+    ["shell", {"command": "git commit -m \"fix: tail -n count\" 2>&1 | tail -n 5"}],
+    ["shell", {"command": "git commit -nm x"}],
+    ["read", {"path": "shot.png"}],
+    ["read", {"path": "blob.dat"}],
 ]
 EXPECT = [  # (tool call number, substring the model must see, description)
     (1, "[oc-guard] syntax check failed for hello.js", "7 syntax error reported after a write"),
@@ -45,8 +49,12 @@ EXPECT = [  # (tool call number, substring the model must see, description)
     (12, "100: ", "map: a ranged read is untouched"),
     (13, "[oc-guard rule] You changed a check", "rule: editing a check file brings the plan-numbers rule"),
     (14, "[oc-guard rule] A comment states only what you measured", "rule: a comment claiming certainty brings the comment rule"),
+    (17, "refused: this command skips the commit checks", "9 -n inside a flag cluster (-nm) refused"),
 ]
-NOT_EXPECT = [(15, "[oc-guard rule] A failing check", "rule: the same rule is not repeated within the cooldown")]
+NOT_EXPECT = [(15, "[oc-guard rule] A failing check", "rule: the same rule is not repeated within the cooldown"),
+              (16, "refused", "9 a pipe to tail -n and a quoted -n after git commit are allowed"),
+              (18, "so this is its map", "map: a PNG over 250 newline bytes is not mapped"),
+              (19, "so this is its map", "map: a non-image binary file is not mapped (OpenCode's read refuses it too)")]
 
 
 def free_port():
@@ -71,6 +79,10 @@ def main():
     (proj / "package-lock.json").write_text('{"lockfileVersion": 3}\n')
     (proj / "package.json").write_text(json.dumps({"name": "t", "private": True, "scripts": {"test": "node t.js", "smoke": "echo SMOKE FAIL; exit 1"}}))
     (proj / "big.js").write_text("".join((f"export function f{i}(a) {{\n" if i % 50 == 0 else f"  // line {i}\n") for i in range(400)))
+    # Binary files with more newline bytes than read_map_lines: a PNG, and an unknown
+    # extension caught by its NUL byte.
+    (proj / "shot.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + b"\x00\x01\n" * 300)
+    (proj / "blob.dat").write_bytes(b"\x00" + b"x\n" * 400)
     (proj / "scripts").mkdir()
     (proj / "scripts/smoke.mjs").write_text("check('loop', x < 12)\n")
     (proj / "t.js").write_text("const fs = require('fs')\nif (fs.existsSync('FAILNOW')) { console.log('1 FAIL(S)'); process.exit(1) }\nconsole.log('ALL CHECKS PASS')\n")
@@ -88,14 +100,15 @@ def main():
     for line in (tmp / "requests.log").read_text().splitlines():
         d = json.loads(line)
         if d["n_tool"]:
-            seen[d["n_tool"]] = d["last_tool_result"] or ""
+            r = d["last_tool_result"] or ""
+            seen[d["n_tool"]] = r if isinstance(r, str) else json.dumps(r)   # image results arrive as parts
     ok = []
     for n, needle, what in EXPECT:
         good = needle in seen.get(n, "")
         ok.append(good)
         print(f"  {'PASS' if good else 'FAIL'}  {what}")
     for n, needle, what in NOT_EXPECT:
-        good = needle not in seen.get(n, "")
+        good = n in seen and needle not in seen[n]   # the call must have happened
         ok.append(good)
         print(f"  {'PASS' if good else 'FAIL'}  {what}")
     runs = [json.loads(l) for l in (proj / ".git/oc-guard/runs.jsonl").read_text().splitlines()] if (proj / ".git/oc-guard/runs.jsonl").exists() else []

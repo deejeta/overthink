@@ -13,12 +13,13 @@ two lines it can act on.
 | 6 | Don't re-indent lines you didn't change | Refuses unchanged lines whose new indentation matches neither neighbour, unless they moved together as a block | commit hook |
 | 7 | Syntax-check each edited file | `node --check` / `py_compile` after every write or edit; a failure is appended to the tool result the model reads | plugin |
 | 8 | Write the PROGRESS.md handoff | Refuses source changes without `PROGRESS.md` | commit hook |
-| 9 | No foreground servers, destructive git, or skipped hooks | Refuses `vite`, `npm run dev`, `--watch`, `rm -rf`, `reset --hard`, `push`, `--no-verify`, and similar commands | plugin |
+| 9 | No foreground servers, destructive git, or skipped hooks | Refuses `vite`, `npm run dev`, `--watch`, `rm -rf`, `reset --hard`, `push`, `--no-verify` / `-n`, and similar commands. Quoted text is ignored, and a flag counts only inside its own command, so `git commit -m "…" \| tail -n 5` is allowed | plugin |
 | 10 | Don't read lockfiles or build output | Refuses those reads. `node_modules` stays readable, because the playbook sends the model there to check an API | plugin |
 
 The plugin also saves context (see [../docs/context.md](../docs/context.md)):
 - **Read map:** a whole-file read of a file over 250 lines returns an outline
-  with line numbers plus the first 80 lines.
+  with line numbers plus the first 80 lines. Images and other binary files pass
+  through untouched.
 - **Rules at the moment they apply:** a failing test or smoke run, an edited check
   file, or a new comment that states a number or a certainty brings the matching
   one-line rule with the tool result. Each rule fires at most once per 15 tool calls.
@@ -77,7 +78,12 @@ the staged file must still hold that text somewhere. Whitespace never counts.
   deliberate violation, and allows the clean and escaped variants.
 - **`python3 -I guard/test_plugin.py`:** a real OpenCode 2, with private config
   and data folders, driven by a scripted fake model (`guard/fake_model.py`).
-  Eight outcomes, from the syntax note to the run log.
+  19 outcomes, from the syntax note to the run log.
+- **Two false refusals found in live use, both fixed with a test that fails on the
+  old plugin:** `git commit -m "…" 2>&1 | tail -n 5` was refused as `-n`
+  (the flag test ran past the pipe), and a whole-file read of a screenshot was
+  "mapped" as 293 lines of bytes: 21K tokens of noise that forced a compaction
+  and a repeat of the whole verification.
 - **Replaying a real project's 18 commits through the hook:**
   - **Whitespace:** 3 commits refused, all genuine churn (ragged 18/19/20-space
     lines), all before the rule existed. 0 false refusals in the 13 commits of

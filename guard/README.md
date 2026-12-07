@@ -67,11 +67,13 @@ A pin:
 ```
 
 Leave out `"check"` to pin a number before its check exists; then some check in
-the file must contain the text.
+the file must contain the text. When the number lives in data the check loops
+over (a table of brightness bands, say), add `"contains": ["band: [7, 40]"]`:
+the staged file must still hold that text somewhere. Whitespace never counts.
 
 ## How it was checked
 
-- **`python3 -I guard/test_commit_guard.py`:** 19 cases. Each check refuses its
+- **`python3 -I guard/test_commit_guard.py`:** 21 cases. Each check refuses its
   deliberate violation, and allows the clean and escaped variants.
 - **`python3 -I guard/test_plugin.py`:** a real OpenCode 2, with private config
   and data folders, driven by a scripted fake model (`guard/fake_model.py`).

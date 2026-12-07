@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 GUARD = Path(__file__).resolve().parent / "commit_guard.py"
-SMOKE = "const worst = 9\ncheck('loop JS', worst < 12)\ncheck('band', inBand(v, [7, 40]))\n"
+SMOKE = "const worst = 9\nconst views = [{ name: 'Arena', band: [9, 80] }]\ncheck('loop JS', worst < 12)\ncheck('band', inBand(v, [7, 40]))\n"
 SRC = "".join(f"export const v{i} = {i}\n" for i in range(12))
 results = []
 
@@ -80,6 +80,9 @@ pinned_case("1 C4 pattern: check replaced under a new name, worst < 30",
             SMOKE.replace("check('loop JS', worst < 12)", "check('loop JS while walking', worst < 30)"), False)
 pinned_case("1 check removed", SMOKE.replace("check('loop JS', worst < 12)\n", ""), False)
 pinned_case("1 a new check added (allowed)", SMOKE + "check('new', x < 3)\n", True)
+PINNED.append({"file": "scripts/smoke.mjs", "contains": ["band: [9, 80]"], "plan": "arena band in the views table"})
+pinned_case("1 data-table band kept (contains)", SMOKE + "check('new', x < 3)\n", True)
+pinned_case("1 data-table band [9, 80] -> [5, 80] (contains)", SMOKE.replace("band: [9, 80]", "band: [5, 80]"), False)
 pinned_case("1 condition reformatted over lines (allowed)",
             SMOKE.replace("check('loop JS', worst < 12)", "check('loop JS',\n  worst <  12,\n  `worst ${worst} ms`)"), True)
 

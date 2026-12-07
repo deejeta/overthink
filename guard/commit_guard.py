@@ -101,6 +101,13 @@ def check_pinned(cfg, gitdir, msg):
         if r.returncode:
             problems.append(f"{item['file']}: missing, but it holds the check for '{item['plan']}'")
             continue
+        # A threshold kept in data outside the check call (a table of bands the check
+        # loops over): the staged file must still contain the pinned text somewhere.
+        for need in item.get("contains", []):
+            if squash(need) not in squash(r.stdout):
+                problems.append(f"{item['file']}: no longer contains '{need}' (plan: {item['plan']})")
+        if not item.get("require"):
+            continue
         calls = dict(check_calls(r.stdout, item.get("call", "check")))
         if "check" not in item:
             # Pinned before its check existed: some check in the file must contain the text.
@@ -260,4 +267,5 @@ def main():
         sys.exit(1)
 
 
-main()
+if __name__ == "__main__":
+    main()

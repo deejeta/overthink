@@ -32,6 +32,9 @@ DEFAULTS = {
     "handoff_file": "PROGRESS.md",
     "required_runs": [],          # e.g. ["test", "smoke"]: names from the plugin's run patterns
     "verify_ignore": ["*.md"],    # files a run doesn't depend on: edits after the run don't void it
+    # The run commands, as in the plugin's run patterns: used to find the part of a
+    # recorded command that ran the check.
+    "run_commands": {"test": r"\bnpm\s+(run\s+)?test\b", "smoke": r"\bnpm\s+run\s+smoke\b"},
     "enabled": ["1", "4", "5", "6", "8"],
 }
 
@@ -196,6 +199,19 @@ def staged_blobs():
     return blobs
 
 
+def output_hidden(command, pattern):
+    """True when the run's stdout went to a file or /dev/null (`npm test > f`, `&> f`)
+    instead of the tool result: the plugin then judged other text, e.g. a source line
+    containing "FAIL(S)" printed by a later command, so the record says nothing."""
+    bare = re.sub(r'"(?:[^"\\]|\\.)*"|\'[^\']*\'', '""', command or "")   # quoted text can't redirect
+    for seg in re.split(r"&&|\|\||;|\n", bare):
+        if re.search(pattern, seg):
+            # A '>' anywhere in the pipeline (not 2>&1 or 2>/dev/null) sends
+            # stdout to a file; piping into tail or grep still shows it.
+            return bool(re.search(r"(^|[^0-9&>])>|&>", seg))
+    return False
+
+
 def check_runs(cfg, gitdir, msg):
     required = cfg["required_runs"]
     if not required:
@@ -215,18 +231,23 @@ def check_runs(cfg, gitdir, msg):
         return all(files.get(p) == b for p, b in blobs.items() if not match(p, cfg["verify_ignore"]))
 
     problems, flaky = [], []
+    pats = cfg.get("run_commands", {})
     for name in required:
-        mine = [r for r in runs if r.get("name") == name and same_tree(r)]
+        mine = [r for r in runs if r.get("name") == name and same_tree(r)
+                and not (name in pats and output_hidden(r.get("command", ""), pats[name]))]
         if not any(r.get("result") == "PASS" for r in mine):
             problems.append(f"no PASS of '{name}' on exactly these staged files; run it and read the output")
         if any(r.get("result") == "FAIL" for r in mine) and any(r.get("result") == "PASS" for r in mine):
-            flaky.append(name)
+            flaky.append((name, [r for r in mine if r.get("result") == "FAIL"]))
     out = []
     if problems:
         out += ["4 verified: commit only work that passed on these exact files:"] + ["  " + p for p in problems]
     if flaky and not re.search(r"^Flaky-ok:\s*\S", msg, re.M):
-        out += [f"4 flaky: '{', '.join(flaky)}' both failed and passed on these identical files. A passing",
-                "  run is not evidence while another failed: find the work that made it fail and fix it (playbook)."]
+        for name, fails in flaky:
+            out += [f"4 flaky: '{name}' both failed and passed on these identical files. The failing run:"]
+            out += [f"    {r.get('time', '?')[11:19]} UTC  {r.get('command', '')[:100]}" for r in fails[:3]]
+        out += ["  A passing run is not evidence while another failed: find the work that made it fail and fix",
+                "  it (playbook). Self-test runs (--no-, --slow-, --selftest) are never recorded."]
     return out
 
 

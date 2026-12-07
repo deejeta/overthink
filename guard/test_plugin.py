@@ -35,6 +35,9 @@ SCRIPT = [
     ["shell", {"command": "git commit -nm x"}],
     ["read", {"path": "shot.png"}],
     ["read", {"path": "blob.dat"}],
+    ["shell", {"command": "git config core.hooksPath"}],
+    ["shell", {"command": "git config core.hooksPath /dev/null"}],
+    ["shell", {"command": "npm test > out.txt 2>&1; echo done"}],
 ]
 EXPECT = [  # (tool call number, substring the model must see, description)
     (1, "[oc-guard] syntax check failed for hello.js", "7 syntax error reported after a write"),
@@ -50,11 +53,13 @@ EXPECT = [  # (tool call number, substring the model must see, description)
     (13, "[oc-guard rule] You changed a check", "rule: editing a check file brings the plan-numbers rule"),
     (14, "[oc-guard rule] A comment states only what you measured", "rule: a comment claiming certainty brings the comment rule"),
     (17, "refused: this command skips the commit checks", "9 -n inside a flag cluster (-nm) refused"),
+    (21, "refused: this command skips the commit checks", "9 setting core.hooksPath refused"),
 ]
 NOT_EXPECT = [(15, "[oc-guard rule] A failing check", "rule: the same rule is not repeated within the cooldown"),
               (16, "refused", "9 a pipe to tail -n and a quoted -n after git commit are allowed"),
               (18, "so this is its map", "map: a PNG over 250 newline bytes is not mapped"),
-              (19, "so this is its map", "map: a non-image binary file is not mapped (OpenCode's read refuses it too)")]
+              (19, "so this is its map", "map: a non-image binary file is not mapped (OpenCode's read refuses it too)"),
+              (20, "refused", "9 reading core.hooksPath is allowed")]
 
 
 def free_port():
@@ -113,9 +118,9 @@ def main():
         print(f"  {'PASS' if good else 'FAIL'}  {what}")
     runs = [json.loads(l) for l in (proj / ".git/oc-guard/runs.jsonl").read_text().splitlines()] if (proj / ".git/oc-guard/runs.jsonl").exists() else []
     got = [(r["name"], r["result"]) for r in runs]
-    good = got == [("test", "PASS"), ("test", "FAIL"), ("test", "FAIL")]
+    good = got == [("test", "PASS"), ("test", "FAIL"), ("test", "FAIL"), ("test", "UNKNOWN")]
     ok.append(good)
-    print(f"  {'PASS' if good else 'FAIL'}  4 runs recorded: {got} (want PASS, FAIL, FAIL, and no self-test smoke run)")
+    print(f"  {'PASS' if good else 'FAIL'}  4 runs recorded: {got} (want PASS, FAIL, FAIL, then UNKNOWN for a run whose output went to a file, and no self-test smoke run)")
     good = bool(runs) and runs[0]["files"].get("t.js") is not None
     ok.append(good)
     print(f"  {'PASS' if good else 'FAIL'}  4 each run records the files it ran on")

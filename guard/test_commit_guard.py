@@ -105,7 +105,7 @@ sh(r, "git", "add", "src/a.js"); expect("8 source changed without PROGRESS.md", 
 
 
 # 4 run log: none, PASS on these files, PASS on other files, FAIL then PASS, FAIL then PASS + escape
-def with_runs(entries, msg="change", want=False, needle=None, name=""):
+def with_runs(entries, msg="change", want=False, needle=None, name="", commands=None):
     r = fresh()
     (r / ".git/oc-guard").mkdir()
     (r / ".git/oc-guard/config.json").write_text(json.dumps({"required_runs": ["test"]}))
@@ -116,9 +116,10 @@ def with_runs(entries, msg="change", want=False, needle=None, name=""):
         meta, path = line.split("\t", 1)
         staged[path] = meta.split()[1]
     with open(r / ".git/oc-guard/runs.jsonl", "w") as f:
-        for result, same in entries:
+        for i, (result, same) in enumerate(entries):
             files = staged if same else {**staged, "src/a.js": "0" * 40}
-            f.write(json.dumps({"name": "test", "result": result, "files": files}) + "\n")
+            cmd = (commands or {}).get(i, "npm test 2>&1 | tail -n 60")
+            f.write(json.dumps({"name": "test", "result": result, "files": files, "command": cmd}) + "\n")
     expect(name, r, want, msg, needle)
 
 
@@ -126,9 +127,15 @@ with_runs([], name="4 no recorded run", needle="4 verified")
 with_runs([("PASS", True)], want=True, name="4 PASS on these exact files")
 with_runs([("PASS", False)], name="4 PASS only on different files", needle="4 verified")
 with_runs([("FAIL", True), ("PASS", True)], name="4 FAIL then PASS on identical files", needle="4 flaky")
+with_runs([("FAIL", True), ("PASS", True)], name="4 the flaky refusal names the failing run's command",
+          needle="UTC  npm test 2>&1 | tail -n 60")
 with_runs([("FAIL", True), ("PASS", True)], msg="c\n\nFlaky-ok: port 5173 was busy (reviewer saw it)", want=True,
           name="4 FAIL then PASS with a Flaky-ok line")
 with_runs([("FAIL", False), ("PASS", True)], want=True, name="4 FAIL on old files, PASS after the fix")
+with_runs([("PASS", True), ("FAIL", True)], want=True, commands={1: "npm test > /dev/null 2>&1; tail -n 3 t.mjs"},
+          name="4 a FAIL judged from hidden output (npm test > /dev/null; tail of a source file) is ignored")
+with_runs([("PASS", True)], commands={0: 'npm test > "$TMPDIR/t.txt" 2>&1; head -n 30 "$TMPDIR/t.txt"'},
+          name="4 a PASS whose output went to a file doesn't count", needle="4 verified")
 
 
 def handoff_after_run():

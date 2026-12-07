@@ -35,7 +35,8 @@ const DEFAULTS = {
     // [^;&|]* keeps a flag test inside the git command: `git commit -m x | tail -n 5`
     // was refused as -n (no-verify) before this (step 4c, 7 Dec).
     ['\\bgit\\s+commit\\b[^;&|]*--amend\\b', 'amends a commit; make a new commit instead'],
-    ['--no-verify\\b|\\bgit\\s+commit\\b[^;&|]*\\s-[a-zA-Z]*n[a-zA-Z]*\\b|core\\.hooksPath', 'skips the commit checks; fix what they report instead'],
+    // core.hooksPath only when given a value (setting it); reading it is fine.
+    ['--no-verify\\b|\\bgit\\s+commit\\b[^;&|]*\\s-[a-zA-Z]*n[a-zA-Z]*\\b|core\\.hooksPath(\\s*=|\\s+[^\\s;&|-])', 'skips the commit checks; fix what they report instead'],
   ],
   // Shell rules match the command with quoted text blanked ("…" and '…'), so a
   // commit message or a grep pattern that mentions -n or vite isn't refused.
@@ -174,6 +175,7 @@ export default {
       }
       if (n.tool !== 'shell' || !gitdir) return
       const cmd = String(n.input?.command ?? '')
+      const bare = cmd.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""')
       const out = n.result.output || {}
       const text = String(out.output ?? (n.result.content || []).map(c => c.text || '').join('\n'))
       for (const [name, r] of Object.entries(cfg.runs)) {
@@ -181,7 +183,11 @@ export default {
         const exit = typeof out.exitCode === 'number' ? out.exitCode : null
         const failed = (exit !== null && exit !== 0) || (r.fail && new RegExp(r.fail).test(text))
         const passed = !failed && (!r.pass || new RegExp(r.pass).test(text))
-        const result = failed ? 'FAIL' : passed ? 'PASS' : 'UNKNOWN'
+        // Output sent to a file (`npm test > f`, `&> f`) never reaches the tool
+        // result, so what we see is other text: record it as unknown.
+        const seg = bare.split(/&&|\|\||;|\n/).find(x => new RegExp(r.match).test(x)) || ''
+        const hidden = /(^|[^0-9&>])>|&>/.test(seg)
+        const result = hidden ? 'UNKNOWN' : failed ? 'FAIL' : passed ? 'PASS' : 'UNKNOWN'
         if (result === 'FAIL') add(n, [ruleNote('fail', cfg)])
         try {
           fs.mkdirSync(path.join(gitdir, 'oc-guard'), { recursive: true })

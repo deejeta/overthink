@@ -74,11 +74,17 @@ the staged file must still hold that text somewhere. Whitespace never counts.
 
 ## How it was checked
 
-- **`python3 -I guard/test_commit_guard.py`:** 21 cases. Each check refuses its
+- **`python3 -I guard/test_commit_guard.py`:** 24 cases. Each check refuses its
   deliberate violation, and allows the clean and escaped variants.
 - **`python3 -I guard/test_plugin.py`:** a real OpenCode 2, with private config
   and data folders, driven by a scripted fake model (`guard/fake_model.py`).
-  19 outcomes, from the syntax note to the run log.
+  21 outcomes, from the syntax note to the run log.
+- **A recorded run counts only if its output was shown.** A command like
+  `npm test > /dev/null; tail -n 3 test.mjs` let the plugin judge a printed
+  source line ("FAIL(S)") as the result, and a false FAIL next to a real PASS
+  made the commit "flaky". Runs whose output went to a file are now unknown,
+  in both the plugin and the hook. A flaky refusal names the failing run's
+  command, and reading `core.hooksPath` is allowed (setting it is refused).
 - **Two false refusals found in live use, both fixed with a test that fails on the
   old plugin:** `git commit -m "…" 2>&1 | tail -n 5` was refused as `-n`
   (the flag test ran past the pipe), and a whole-file read of a screenshot was

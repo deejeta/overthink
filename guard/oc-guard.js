@@ -38,8 +38,10 @@ const DEFAULTS = {
     // core.hooksPath only when given a value (setting it); reading it is fine.
     ['--no-verify\\b|\\bgit\\s+commit\\b[^;&|]*\\s-[a-zA-Z]*n[a-zA-Z]*\\b|core\\.hooksPath(\\s*=|\\s+[^\\s;&|-])', 'skips the commit checks; fix what they report instead'],
   ],
-  // Shell rules match the command with quoted text blanked ("…" and '…'), so a
-  // commit message or a grep pattern that mentions -n or vite isn't refused.
+  // Shell rules and run recording see the command with heredoc bodies removed and
+  // quoted text blanked ("…" and '…'), so a commit message, a grep pattern or a
+  // PROGRESS entry written with cat <<EOF that mentions -n, vite or npm test is
+  // neither refused nor recorded as a run.
   blocked_reads: [
     ['(^|/)(package-lock\\.json|yarn\\.lock|pnpm-lock\\.yaml|bun\\.lockb|Cargo\\.lock|poetry\\.lock)$', 'lockfiles are huge and never needed'],
     ['(^|/)(dist|build|out|\\.next|coverage)(/|$)', 'build output; read the source instead'],
@@ -63,6 +65,11 @@ const DEFAULTS = {
     smoke: { match: '\\bnpm\\s+run\\s+smoke\\b', ignore: '\\s--(selftest|no-|slow-)', pass: 'SMOKE PASS', fail: 'SMOKE FAIL|\\bFAIL\\b' },
   },
 }
+
+// The command as the shell reads it: heredoc bodies removed (a closing line
+// missing means the rest of the command), then quoted text blanked.
+const HEREDOC = /(?<!<)<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n(?:(?:[\s\S]*?\n)?[ \t]*\2[ \t]*(?=\n|$)|[\s\S]*$)/g
+const shellCode = cmd => String(cmd).replace(HEREDOC, '<<H$3').replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""')
 
 const git = (dir, ...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 })
 
@@ -129,7 +136,7 @@ export default {
     await ctx.tool.hook('execute.before', async (n) => {
       const { cfg } = load(dir)
       if (n.tool === 'shell') {
-        const cmd = String(n.input?.command ?? '').replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""')
+        const cmd = shellCode(n.input?.command ?? '')
         for (const [re, why] of cfg.blocked_shell) {
           if (new RegExp(re).test(cmd)) throw new Error(`[oc-guard] refused: this command ${why}.`)
         }
@@ -175,11 +182,11 @@ export default {
       }
       if (n.tool !== 'shell' || !gitdir) return
       const cmd = String(n.input?.command ?? '')
-      const bare = cmd.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""')
+      const bare = shellCode(cmd)
       const out = n.result.output || {}
       const text = String(out.output ?? (n.result.content || []).map(c => c.text || '').join('\n'))
       for (const [name, r] of Object.entries(cfg.runs)) {
-        if (!new RegExp(r.match).test(cmd) || (r.ignore && new RegExp(r.ignore).test(cmd))) continue
+        if (!new RegExp(r.match).test(bare) || (r.ignore && new RegExp(r.ignore).test(bare))) continue
         const exit = typeof out.exitCode === 'number' ? out.exitCode : null
         const failed = (exit !== null && exit !== 0) || (r.fail && new RegExp(r.fail).test(text))
         const passed = !failed && (!r.pass || new RegExp(r.pass).test(text))

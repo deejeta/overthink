@@ -37,6 +37,25 @@ database and headless-Chrome measurements.
 - **Other memory users matter more than the model.** A 22 GB model loaded in
   Ollama by another process sent the machine into 20 GB of swap.
 
+**Server settings, measured.** oMLX's own benchmark, two runs per setting, a
+1K, 32K and 64K-token prompt each followed by 128 generated tokens, with
+nothing else using the model:
+
+| Setting | Prefill at 32K / 64K (tok/s) | Time to first token at 64K | Generation at 1K / 32K / 64K (tok/s) |
+|---|---|---|---|
+| As shipped (MTP on, bf16 activations) | 441–461 / 451–454 | 144 s | 52–57 / 53–58 / 38–43 |
+| FP16 activations | 586–600 / 587–591 | 111 s | 41–58 / 29–44 / 44–45 |
+| MTP off | 466–476 / 470–475 | 138 s | 58 / 46–47 / 44–45 |
+| MTP at a fixed depth of 2 | 458–460 / 452–454 | 144 s | 55–56 / 53–66 / 39–40 |
+
+- **FP16 activations prefill 30% faster** and shorten a cold 64K prompt by
+  33 s. Generation is noisy at two runs a setting, so no setting is adopted:
+  a change in arithmetic precision needs a quality check (the benchmark
+  briefs, edit fidelity) before it's worth the speed.
+- **Real turns rarely prefill cold.** OpenCode resends the same prefix, and
+  oMLX's prefix cache served a 67K-token prompt with a time to first token of
+  2.4–7 s. Cold prefill matters after a compaction or a rules-file edit.
+
 ## Reasoning
 
 - **Runaway thinking.** Designing a whole stage in one go, it reasoned for
@@ -165,6 +184,29 @@ step 4c: a one-line light fix, a new test, a reference rewrite):
   read of a screenshot was "mapped" as 293 lines of bytes. That added 21K
   tokens, forced a compaction, and the model then re-ran its full verification
   (15 minutes) because the summary didn't say it had passed.
+
+## The guard on a two-step stage (D2)
+
+Two steps (lightning, then the sky), both from reference code the reviewer had
+run first:
+
+- **Its first refusals on real work.** Step 1's smoke failed once on the
+  user's hot-reloaded dev server and passed on a fresh one, so the hook refused
+  the commit as flaky, twice. The model then read the guard's code and wrote a
+  `Flaky-ok:` line naming the cause: smoke's page-side `import()` loaded a
+  second copy of a module, so the check set a uniform the game never read. The
+  reviewer reproduced it, and step 2 removed the trap; all five of step 2's
+  smoke runs on that same server passed.
+- **Step 2 was clean:** 26 minutes, 53 tool calls, no compaction, no refusal,
+  code identical to the reviewer's prototype apart from a one-space indent on
+  13 lines that its report called "verbatim". Both self-tests failed exactly
+  the checks listed, and it described the sky screenshot only after opening it.
+- **Three more bugs of ours**, each fixed with a test that fails on the old
+  version: `npm test > /dev/null; tail -n 3 file` was judged on the printed
+  source ("FAIL(S)"); reading `core.hooksPath` was refused like setting it; and
+  commands that only mention a run (`grep -n "npm run smoke" PROGRESS.md`, a
+  PROGRESS entry written with `cat <<EOF`) were recorded as runs, so a grep of
+  self-test results would have logged a smoke FAIL.
 
 ## Measuring frame time in headless Chrome
 

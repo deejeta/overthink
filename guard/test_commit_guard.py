@@ -137,6 +137,14 @@ with_runs([("PASS", True), ("FAIL", True)], want=True, commands={1: "npm test > 
 with_runs([("PASS", True)], commands={0: 'npm test > "$TMPDIR/t.txt" 2>&1; head -n 30 "$TMPDIR/t.txt"'},
           name="4 a PASS whose output went to a file doesn't count", needle="4 verified")
 
+with_runs([("PASS", True), ("FAIL", True)], want=True, commands={1: 'grep -n "npm test" PROGRESS.md'},
+          name="4 a FAIL recorded from a grep whose quoted pattern mentions npm test is ignored")
+with_runs([("PASS", True), ("FAIL", True)], want=True,
+          commands={1: "cat >> PROGRESS.md << 'EOF'\n## Step 2\n- npm test: ALL CHECKS PASS; self-tests FAIL as wanted"},
+          name="4 a FAIL recorded from a heredoc body (cut at 200 characters, no closing line) is ignored")
+with_runs([("PASS", True)], want=True, commands={0: "cat > notes.txt <<EOF\nx\nEOF\nnpm test 2>&1 | tail -n 60"},
+          name="4 a real run after a heredoc still counts")
+
 
 def handoff_after_run():
     r = fresh()

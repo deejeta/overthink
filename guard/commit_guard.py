@@ -199,12 +199,29 @@ def staged_blobs():
     return blobs
 
 
+HEREDOC = re.compile(r"""(?<!<)<<-?[ \t]*(['"]?)(\w+)\1([^\n]*)\n(?:(?:.*?\n)?[ \t]*\2[ \t]*(?=\n|\Z)|.*\Z)""", re.S)
+
+
+def shell_code(command):
+    """The command as the shell reads it: heredoc bodies removed, then quoted text
+    blanked. A recorded command is cut at 200 characters, so a heredoc or quote left
+    open runs to the end."""
+    s = HEREDOC.sub(lambda m: "<<H" + m.group(3), command or "")
+    return re.sub(r'"(?:[^"\\]|\\.)*("|\Z)|\'[^\']*(\'|\Z)', '""', s)
+
+
+def not_a_run(command, pattern):
+    """True when a recorded run only mentioned the command: inside a heredoc (a
+    PROGRESS entry written with cat <<EOF) or quotes (grep -n "npm run smoke" f).
+    Plugins before this fix recorded those, judged on the grep's output."""
+    return bool(command) and not re.search(pattern, shell_code(command))
+
+
 def output_hidden(command, pattern):
     """True when the run's stdout went to a file or /dev/null (`npm test > f`, `&> f`)
     instead of the tool result: the plugin then judged other text, e.g. a source line
     containing "FAIL(S)" printed by a later command, so the record says nothing."""
-    bare = re.sub(r'"(?:[^"\\]|\\.)*"|\'[^\']*\'', '""', command or "")   # quoted text can't redirect
-    for seg in re.split(r"&&|\|\||;|\n", bare):
+    for seg in re.split(r"&&|\|\||;|\n", shell_code(command)):   # quoted text can't redirect
         if re.search(pattern, seg):
             # A '>' anywhere in the pipeline (not 2>&1 or 2>/dev/null) sends
             # stdout to a file; piping into tail or grep still shows it.
@@ -234,7 +251,8 @@ def check_runs(cfg, gitdir, msg):
     pats = cfg.get("run_commands", {})
     for name in required:
         mine = [r for r in runs if r.get("name") == name and same_tree(r)
-                and not (name in pats and output_hidden(r.get("command", ""), pats[name]))]
+                and not (name in pats and (not_a_run(r.get("command"), pats[name])
+                                           or output_hidden(r.get("command", ""), pats[name])))]
         if not any(r.get("result") == "PASS" for r in mine):
             problems.append(f"no PASS of '{name}' on exactly these staged files; run it and read the output")
         if any(r.get("result") == "FAIL" for r in mine) and any(r.get("result") == "PASS" for r in mine):

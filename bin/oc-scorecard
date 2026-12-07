@@ -59,12 +59,16 @@ def opencode_numbers(project, t0, t1):
     tools = Counter(dict(con.execute(
         f"select json_extract(data,'$.name'), count(*) from session_part where session_id in ({q}) and type='tool' "
         f"and time_created between ? and ? group by 1", (*sessions, *win))))
+    # Count the guard's own outputs only: a refusal is the call's error, a syntax note
+    # is a result part that starts with it. Matching the text anywhere counted a
+    # read of oc-guard.js itself (D2 step 1).
     refused = con.execute(
         f"select count(*) from session_part where session_id in ({q}) and type='tool' and time_created between ? and ? "
-        f"and data like '%[oc-guard] refused%'", (*sessions, *win)).fetchone()[0]
+        f"and json_extract(data,'$.state.error.message') like '[oc-guard] refused%'", (*sessions, *win)).fetchone()[0]
     syntax = con.execute(
         f"select count(*) from session_part where session_id in ({q}) and type='tool' and time_created between ? and ? "
-        f"and data like '%[oc-guard] syntax check failed%'", (*sessions, *win)).fetchone()[0]
+        f"and exists (select 1 from json_each(data, '$.state.content') "
+        f"where json_extract(value, '$.text') like '[oc-guard] syntax check failed%')", (*sessions, *win)).fetchone()[0]
     # Screenshots named in the model's own text without a read of that file earlier in the session.
     unseen = []
     for sid in sessions:

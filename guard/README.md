@@ -8,12 +8,12 @@ two lines it can act on.
 | # | Rule | Check | Where |
 |---|---|---|---|
 | 1+2 | Plan numbers are requirements | Each plan target the reviewer pins must still have its check, containing the plan's number. Pins live in `.git/oc-guard/pinned.json`. | commit hook |
-| 4 | Commit only verified work; a pass on a re-run is flaky | The staged files must have a PASS of each required run (test, smoke), and no FAIL on the same files | plugin records, hook checks |
+| 4 | Commit only verified work; a pass on a re-run is flaky | The staged files must have a PASS of each required run (test, smoke), and no FAIL on the same files. A command that only mentions a run, in quotes or a heredoc, is not one | plugin records, hook checks |
 | 5 | No scratch files in commits | Refuses staged `tmp-*` files | commit hook |
 | 6 | Don't re-indent lines you didn't change | Refuses unchanged lines whose new indentation matches neither neighbour, unless they moved together as a block | commit hook |
 | 7 | Syntax-check each edited file | `node --check` / `py_compile` after every write or edit; a failure is appended to the tool result the model reads | plugin |
 | 8 | Write the PROGRESS.md handoff | Refuses source changes without `PROGRESS.md` | commit hook |
-| 9 | No foreground servers, destructive git, or skipped hooks | Refuses `vite`, `npm run dev`, `--watch`, `rm -rf`, `reset --hard`, `push`, `--no-verify` / `-n`, and similar commands. Quoted text is ignored, and a flag counts only inside its own command, so `git commit -m "…" \| tail -n 5` is allowed | plugin |
+| 9 | No foreground servers, destructive git, or skipped hooks | Refuses `vite`, `npm run dev`, `--watch`, `rm -rf`, `reset --hard`, `push`, `--no-verify` / `-n`, and similar commands. Quoted text and heredoc bodies are ignored, and a flag counts only inside its own command, so `git commit -m "…" \| tail -n 5` is allowed | plugin |
 | 10 | Don't read lockfiles or build output | Refuses those reads. `node_modules` stays readable, because the playbook sends the model there to check an API | plugin |
 
 The plugin also saves context (see [../docs/context.md](../docs/context.md)):
@@ -74,17 +74,23 @@ the staged file must still hold that text somewhere. Whitespace never counts.
 
 ## How it was checked
 
-- **`python3 -I guard/test_commit_guard.py`:** 24 cases. Each check refuses its
+- **`python3 -I guard/test_commit_guard.py`:** 27 cases. Each check refuses its
   deliberate violation, and allows the clean and escaped variants.
 - **`python3 -I guard/test_plugin.py`:** a real OpenCode 2, with private config
   and data folders, driven by a scripted fake model (`guard/fake_model.py`).
-  21 outcomes, from the syntax note to the run log.
+  22 outcomes, from the syntax note to the run log.
 - **A recorded run counts only if its output was shown.** A command like
   `npm test > /dev/null; tail -n 3 test.mjs` let the plugin judge a printed
   source line ("FAIL(S)") as the result, and a false FAIL next to a real PASS
   made the commit "flaky". Runs whose output went to a file are now unknown,
   in both the plugin and the hook. A flaky refusal names the failing run's
   command, and reading `core.hooksPath` is allowed (setting it is refused).
+- **A command that only mentions a run is not one.** The plugin recorded
+  `grep -n "npm run smoke" PROGRESS.md` as a smoke run, judged on the grep's
+  output (self-test lines saying FAIL), and every PROGRESS entry written with
+  `cat <<EOF` as a test run. Both now see the command with heredoc bodies removed
+  and quoted text blanked, and the hook ignores such records already logged.
+  The new cases fail on the old plugin and hook.
 - **Two false refusals found in live use, both fixed with a test that fails on the
   old plugin:** `git commit -m "…" 2>&1 | tail -n 5` was refused as `-n`
   (the flag test ran past the pipe), and a whole-file read of a screenshot was

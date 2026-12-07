@@ -38,6 +38,9 @@ SCRIPT = [
     ["shell", {"command": "git config core.hooksPath"}],
     ["shell", {"command": "git config core.hooksPath /dev/null"}],
     ["shell", {"command": "npm test > out.txt 2>&1; echo done"}],
+    ["shell", {"command": "grep -n \"npm run smoke\" notes.txt"}],
+    ["shell", {"command": "cat >> notes.txt << 'EOF'\nnpm test: 1 FAIL(S)\nEOF"}],
+    ["shell", {"command": "cat >> notes.txt <<EOF\nplay it with npm run dev\nEOF"}],
 ]
 EXPECT = [  # (tool call number, substring the model must see, description)
     (1, "[oc-guard] syntax check failed for hello.js", "7 syntax error reported after a write"),
@@ -59,7 +62,8 @@ NOT_EXPECT = [(15, "[oc-guard rule] A failing check", "rule: the same rule is no
               (16, "refused", "9 a pipe to tail -n and a quoted -n after git commit are allowed"),
               (18, "so this is its map", "map: a PNG over 250 newline bytes is not mapped"),
               (19, "so this is its map", "map: a non-image binary file is not mapped (OpenCode's read refuses it too)"),
-              (20, "refused", "9 reading core.hooksPath is allowed")]
+              (20, "refused", "9 reading core.hooksPath is allowed"),
+              (25, "refused", "9 a heredoc body that mentions npm run dev is not a command")]
 
 
 def free_port():
@@ -88,6 +92,7 @@ def main():
     # extension caught by its NUL byte.
     (proj / "shot.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + b"\x00\x01\n" * 300)
     (proj / "blob.dat").write_bytes(b"\x00" + b"x\n" * 400)
+    (proj / "notes.txt").write_text("npm run smoke -- --no-sky-follow: SMOKE FAIL (4)\n")
     (proj / "scripts").mkdir()
     (proj / "scripts/smoke.mjs").write_text("check('loop', x < 12)\n")
     (proj / "t.js").write_text("const fs = require('fs')\nif (fs.existsSync('FAILNOW')) { console.log('1 FAIL(S)'); process.exit(1) }\nconsole.log('ALL CHECKS PASS')\n")
@@ -120,7 +125,7 @@ def main():
     got = [(r["name"], r["result"]) for r in runs]
     good = got == [("test", "PASS"), ("test", "FAIL"), ("test", "FAIL"), ("test", "UNKNOWN")]
     ok.append(good)
-    print(f"  {'PASS' if good else 'FAIL'}  4 runs recorded: {got} (want PASS, FAIL, FAIL, then UNKNOWN for a run whose output went to a file, and no self-test smoke run)")
+    print(f"  {'PASS' if good else 'FAIL'}  4 runs recorded: {got} (want PASS, FAIL, FAIL, then UNKNOWN for a run whose output went to a file; no self-test smoke run, and no run for a grep or heredoc that only mentions one)")
     good = bool(runs) and runs[0]["files"].get("t.js") is not None
     ok.append(good)
     print(f"  {'PASS' if good else 'FAIL'}  4 each run records the files it ran on")

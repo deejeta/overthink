@@ -208,6 +208,54 @@ run first:
   PROGRESS entry written with `cat <<EOF`) were recorded as runs, so a grep of
   self-test results would have logged a smoke FAIL.
 
+## Five steps of a stage (D3)
+
+Fire, dead trees and ground strikes, in five steps. Step 1 was the model's own
+design from a written spec; steps 2a to 3b copied reference code the reviewer
+had run first.
+
+- **Its own design held up.** The fire rules it wrote behaved like the
+  reviewer's reference in 1,104 of 1,110 seeded runs. In the other six, the
+  difference was the reviewer's: the reference drew a fire's lifetime before
+  checking the cap, and the model checked the cap first.
+- **It found a check of ours that couldn't fail** and said so. A rock strip
+  sat behind four ash cells, so fire never reached it, and the mutation meant
+  to fail that check passed. The model spent about 45 minutes probing,
+  extended the seed range and reported the gap instead of loosening anything.
+  Since then the reviewer runs every mutation proof against the prototype
+  before writing "must FAIL".
+- **It built its own tooling.** From step 2b on, it wrote a script that
+  extracts the prompt's code fences and applies them, plus a verifier that
+  checks every fence against the files. Steps 3a and 3b came out
+  byte-identical to the prototypes, with every deterministic number matching,
+  in 33 and 27 minutes.
+- **Two misses, two rules.** In step 2a it ran smoke five times with the shell
+  tool's `background: true` and polled it. Its own generation loaded the
+  machine, the frame-time checks failed, the guard refused the commit (no
+  recorded PASS), and the `Flaky-ok:` line it then wrote blamed "machine load"
+  without saying the load was its own. In step 2b it compacted mid-step and
+  retyped a 150-line block from the summary, with helpers that don't exist. It
+  caught that a minute later and replaced the block byte for byte from the
+  prompt, but its report left the slip out. The rules that followed (run in
+  the foreground; after a compaction copy only from the prompt file, and
+  report slips) held: 3a and 3b ran everything in the foreground and reported
+  the slips in their own helper scripts.
+- **It doesn't invent the next step.** After step 3a, the session was told
+  "continue": it read the reviewer's logs, found no step 3b prompt and asked.
+  After step 3b the same prompt was pasted again: it saw the commit, refused
+  to re-apply the edits (they would have been duplicated) and re-ran the
+  checks instead.
+- **Pasting into a full session works if the prompt stands alone.** Steps 2b
+  and 3b went into sessions already at 79K and 112K tokens. 3b compacted
+  before its first step and ran clean from 20K, because everything it needed
+  was in the prompt file.
+- **The reviewer's prototypes caught what the checks would have missed.** On
+  the first strike, the bolt's and debris' shaders compiled on demand and
+  stalled that frame for 105 ms, so the game now compiles every material at
+  startup. A fogged-bolt mutation passed the first version of the checks (a
+  bolt 12 blocks away is barely fogged), so a check now draws one 55 blocks
+  away.
+
 ## Measuring frame time in headless Chrome
 
 Headless Chrome's frame interval isn't steady even when the page does

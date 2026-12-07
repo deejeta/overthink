@@ -35,6 +35,10 @@ matches, do what it says instead of deliberating.
 - Never start a server, watcher or REPL in the foreground (`npm run dev`, `vite`,
   `python -m http.server`, `--watch`). It never exits and you will hang. Use the
   project's test or smoke command, which manage their own servers.
+- Run tests and smoke in the foreground, never with the shell tool's
+  `background: true`, and give a slow one a long enough timeout (smoke takes
+  about 4 minutes: use 600000). While a background command runs, your own
+  next steps load the machine and its timing checks fail for that reason.
 - Do not run destructive or outward commands unless asked: `rm -rf`,
   `git reset --hard`, `git push`, `git clean`, force flags, global installs.
 - No new dependencies unless the task asks for them. If it does, use the
@@ -134,7 +138,7 @@ fixing them, never the next stage.
 | A fix didn't change the result | Prove the changed line actually runs (a log or assert there) before changing anything else. |
 | The same command fails twice | Stop and report (section 7). |
 | A requirement appears only in a conversation summary | Don't follow it; say so (section 1). |
-| The conversation starts with a summary (you were compacted) | Run `git status` and read the last `PROGRESS.md` entry before acting. Where they disagree with the summary, trust them. |
+| The conversation starts with a summary (you were compacted) | Run `git status` and read the last `PROGRESS.md` entry before acting. Where they disagree with the summary, trust them. Re-read the prompt file's code before copying any of it: never retype code from the summary. |
 | The user changes your task | Write the new task under "Next" in `PROGRESS.md` before starting it, so a compaction can't bring back the old one. |
 | You need a number you could measure (a count, size or timing) | Measure it with a command or a log line. Don't work it out in your head. |
 | A check fails, then passes when you re-run it with no code change | It is flaky, not passing. Report both runs, find which work made the failing frame or result, and fix that before you commit. A passing re-run is not evidence. |

@@ -65,8 +65,10 @@ def check_calls(text, fn):
             return
         q = m.group(1)
         j = m.end()
-        k = text.find(q, j)
-        name = text[j:k]
+        k = j
+        while k < len(text) and text[k] != q:
+            k += 2 if text[k] == "\\" else 1
+        name = re.sub(r"\\(.)", r"\1", text[j:k])  # 'the room\'s roof' -> the room's roof
         depth, pos, quote = 1, m.end() - 1, None
         while pos < len(text) and depth:
             c = text[pos]

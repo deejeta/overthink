@@ -85,6 +85,10 @@ pinned_case("1 data-table band kept (contains)", SMOKE + "check('new', x < 3)\n"
 pinned_case("1 data-table band [9, 80] -> [5, 80] (contains)", SMOKE.replace("band: [9, 80]", "band: [5, 80]"), False)
 pinned_case("1 condition reformatted over lines (allowed)",
             SMOKE.replace("check('loop JS', worst < 12)", "check('loop JS',\n  worst <  12,\n  `worst ${worst} ms`)"), True)
+PINNED.append({"file": "scripts/smoke.mjs", "check": "under the room's roof", "require": ["hits === 0"], "plan": "never struck indoors"})
+pinned_case("1 escaped quote in a check name, kept (allowed)", SMOKE + "check('under the room\\'s roof', hits === 0)\n", True)
+pinned_case("1 escaped quote in a check name, hits === 0 -> hits <= 5",
+            SMOKE + "check('under the room\\'s roof', hits <= 5)\n", False)
 
 # 5 scratch file staged
 r = fresh(); (r / "scripts/tmp-probe.mjs").write_text("x\n")

@@ -74,7 +74,7 @@ the staged file must still hold that text somewhere. Whitespace never counts.
 
 ## How it was checked
 
-- **`python3 -I guard/test_commit_guard.py`:** 27 cases. Each check refuses its
+- **`python3 -I guard/test_commit_guard.py`:** 29 cases. Each check refuses its
   deliberate violation, and allows the clean and escaped variants.
 - **`python3 -I guard/test_plugin.py`:** a real OpenCode 2, with private config
   and data folders, driven by a scripted fake model (`guard/fake_model.py`).

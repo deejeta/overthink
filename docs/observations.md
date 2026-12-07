@@ -46,9 +46,16 @@ database and headless-Chrome measurements.
   catches came out of these moments. Some of it goes round the same point many
   times.
 - **A thinking budget fixed the damage.** With oMLX's per-model budget at 8,192
-  tokens: 378 replies, none cut off; the budget fired about 8 times and every
-  time the model closed its thinking and went on to a tool call. A typical think
-  is about 1K tokens.
+  tokens, over three days: 127 of 1,708 agent replies (7.4%) ran past the
+  budget, and only 1 was cut off (on day one). The rest closed their thinking
+  within about 800 tokens of the budget and went on to a valid tool call. A
+  typical think is about 1K tokens. A reply after a budget hit hits it again
+  24% of the time (6% otherwise), but hard phases cluster, so that needs an
+  8K-vs-16K A/B before it means anything.
+- **No empty endings.** Of 2,183 assistant messages, none stopped with neither
+  text nor a tool call. That matters for OpenCode, which ends the run on an
+  empty reply; on a public harness leaderboard, run without a thinking cap,
+  empty replies cluster in replies with more than 8K tokens of reasoning.
 - Sampling was already at the card's thinking-mode values (temperature 1.0,
   top_p 0.95, top_k 20); the loops are not a misconfiguration.
 
@@ -100,6 +107,13 @@ Each of these became a rule (see [../opencode](../opencode)):
 | A frame-time check failed; it committed on a passing re-run and called the failure "variance" | A fail on unchanged code means the check is flaky: find the work that stacked and fix it |
 | Light didn't cross a chunk border when the neighbour loaded later; a comment said that case "needs no crossing" | Test both load orders for every kind of data that crosses borders |
 | Ambient-occlusion corners read the wrong block (two local coordinates added together); its test placed walls using the mesher's own lookup table, so it couldn't see this | Derive local coordinates from world ones in one place; write test expectations from geometry, one input at a time |
+| An "edits match a full relight" test read light through a function that silently recomputes nearby chunks, in a world too small to escape it, against the engine's own recompute; it passed while one placed block blacked out daylight 34 blocks away | Compare raw stored values with an independently written reference, in a world bigger than any fix-up's reach |
+| The plan's "first playable frame < 2 s" was printed but never checked; a 7.9 s boot was committed | Every row of the plan's performance table is a check against the plan's own number |
+| A required browser check was never built, and the handoff note said the target was met | Tick each required check against output you pasted; a missing check is a missing item |
+| An incremental light update cleared 8,616 cells to change 0–164, costing 17–37 ms per edit against 0.7 ms for a full column | Print an incremental update's cost next to the full recompute's, and cells touched next to cells changed |
+| The edit check started its timer after the edit, so a 33 ms edit read as 3.1 ms | A check must enclose the work it claims to measure |
+| A border table had the right x pair and a wrong z entry; the border test only crossed x, so the bug lived through nine commits | When code lists axes or directions separately, test every one, in both orders |
+| Its handoff note called a breakdown copied from the task "my own baseline run" | Say "I measured" only for output of a command you ran |
 
 ## What the rules changed
 
@@ -115,7 +129,7 @@ those. What changed is how it works:
 | Screenshots | described without opening | opened every time |
 | Diagnosis | blamed GC from a proxy metric | broke the slow frame down by measuring each part |
 | Runaway thinking | one 15K-token reply, cut off | none cut off in 364 replies (8K thinking budget) |
-| Context compaction | summaries invented a requirement and reset the task | still routine on long stages (9 in C5, 25 in D: about every 30 minutes once the prompt nears ~110K tokens), but after the compaction playbook row (added early in C5) the reviews found no invented requirement or reset task |
+| Context compaction | summaries invented a requirement and reset the task | still routine on long stages (9 in C5, 46 across Stage D's three sessions: about every 30 minutes once the prompt nears ~110K tokens), but after the compaction playbook row (added early in C5) the reviews found no invented requirement or reset task |
 
 One project, one stage at a time, and no controlled comparison: treat this as
 a field report. `bin/oc-bench` with and without the rules is the proper test.
@@ -124,12 +138,33 @@ An earlier version of this table said C5 and D had no compactions. That was
 our counting error: OpenCode 2 records compactions as `session_message` rows
 of type `compaction`, not as session parts.
 
-**Rules reload live.** OpenCode re-reads its rule files during a session. Twice,
-a ledger line added during review changed the model's work within minutes,
-before any message was sent: it fixed the ambient-occlusion bug, and it put
-its per-frame work under a budget. Lines that named the exact bad expression
+**Rules reload live.** OpenCode re-reads its rule files during a session. Three
+times, a ledger line added during review changed the model's work within
+minutes, before any message was sent: it fixed the ambient-occlusion bug, it
+put its per-frame work under a budget, and once three lines arrived together
+("these override my in-progress work") it re-derived a lighting bug the lines
+only named, rewrote the test that had missed it, and its new test's start-state
+gate caught a bug in its own reference. Lines that named the exact bad expression
 or number got acted on. A line that only described the symptom ("sky 0 one
 way, 10 the other") didn't.
+
+## The guard's first live session
+
+`guard/` (commit hook plus OpenCode plugin) ran on one real step (Stage D,
+step 4c: a one-line light fix, a new test, a reference rewrite):
+
+- The plugin loads only when OpenCode starts. After a restart its read map
+  fired on the first long file, and the model then read exactly the ranges it
+  needed.
+- Every test and smoke run was recorded with the files it ran on. The "only
+  commit work that passed" check was off for this step; replayed afterwards,
+  it would have let the commit through.
+- Two bugs of ours, both now fixed with a test that fails on the old plugin:
+  a commit piped to `tail -n 5` was refused as `-n` (no-verify), and the model
+  called it "a harness glitch" and retried without the pipe; and a whole-file
+  read of a screenshot was "mapped" as 293 lines of bytes. That added 21K
+  tokens, forced a compaction, and the model then re-ran its full verification
+  (15 minutes) because the summary didn't say it had passed.
 
 ## Measuring frame time in headless Chrome
 

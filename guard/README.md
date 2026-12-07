@@ -19,6 +19,18 @@ two lines it can act on.
 Escape hatches, audited by the reviewer: a `Threshold-change: <plan line>` or
 `Flaky-ok: <reason>` line in the commit message.
 
+The plan's check 11 (describe a screenshot only after opening it) stays prose. A
+search of the session record for .png names mentioned before any read missed the
+real incident, whose description never named the file, and flagged pasted smoke
+output. `bin/oc-scorecard` prints those names as candidates to review, not as a
+count.
+
+`bin/oc-scorecard PROJECT --since <commit>` counts a stage's process numbers from
+the records: compactions, agent replies over the thinking budget, cut-off replies,
+tool calls refused by the plugin, commit refusals by check, recorded runs, and
+Threshold-change / Flaky-ok lines. Run over a real project, it matched the hand
+counts for Stage C (2 compactions) and C5 (9); it counts 41 so far in Stage D.
+
 ## Install
 
 ```bash

@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""oc-scorecard: count a stage's process numbers from records instead of by hand.
+
+Usage:
+  oc-scorecard PROJECT --since <commit|ISO time> [--until <ISO time>]
+
+Reads, read-only:
+  OpenCode 2's session database   compactions, turns, tool calls, guard refusals, and a
+                                  list of .png names mentioned before any read of them
+                                  (candidates only: descriptions often don't name the file,
+                                  and pasted output does)
+  oMLX's server logs              replies, thinking-budget hits, cut-off replies
+  the project's git log           commits, Threshold-change / Flaky-ok lines
+  .git/oc-guard/                  commit refusals by check, recorded test/smoke runs
+Prints a markdown block for the scorecard. Paths are never printed in full.
+"""
+import argparse
+import datetime as dt
+import glob
+import json
+import os
+import re
+import sqlite3
+import subprocess
+from collections import Counter
+from pathlib import Path
+
+DB = Path.home() / ".local/share/opencode/opencode.db"
+OMLX_LOGS = Path.home() / ".omlx/logs"
+OMLX_MODELS = Path.home() / ".omlx/model_settings.json"
+PNG = re.compile(r"[\w./-]*\.png\b")
+
+
+def when(project, spec):
+    if re.fullmatch(r"[0-9a-f]{6,40}", spec):
+        out = subprocess.run(["git", "log", "-1", "--format=%cI", spec], cwd=project, capture_output=True, text=True)
+        if out.returncode == 0:
+            return dt.datetime.fromisoformat(out.stdout.strip())
+    t = dt.datetime.fromisoformat(spec)
+    return t if t.tzinfo else t.astimezone()
+
+
+def ms(t):
+    return int(t.timestamp() * 1000)
+
+
+def opencode_numbers(project, t0, t1):
+    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    sessions = [r[0] for r in con.execute(
+        "select id from session_v2 where directory = ? and time_updated >= ? and time_created <= ?",
+        (str(project), ms(t0), ms(t1)))]
+    if not sessions:
+        return {"sessions": 0}
+    q = ",".join("?" * len(sessions))
+    win = (ms(t0), ms(t1))
+    kinds = Counter(dict(con.execute(
+        f"select type, count(*) from session_message where session_id in ({q}) and time_created between ? and ? group by type",
+        (*sessions, *win))))
+    tools = Counter(dict(con.execute(
+        f"select json_extract(data,'$.name'), count(*) from session_part where session_id in ({q}) and type='tool' "
+        f"and time_created between ? and ? group by 1", (*sessions, *win))))
+    refused = con.execute(
+        f"select count(*) from session_part where session_id in ({q}) and type='tool' and time_created between ? and ? "
+        f"and data like '%[oc-guard] refused%'", (*sessions, *win)).fetchone()[0]
+    syntax = con.execute(
+        f"select count(*) from session_part where session_id in ({q}) and type='tool' and time_created between ? and ? "
+        f"and data like '%[oc-guard] syntax check failed%'", (*sessions, *win)).fetchone()[0]
+    # Screenshots named in the model's own text without a read of that file earlier in the session.
+    unseen = []
+    for sid in sessions:
+        opened = set()
+        for typ, name, data in con.execute(
+                "select type, json_extract(data,'$.name'), data from session_part where session_id = ? "
+                "and time_created between ? and ? order by time_created", (sid, *win)):
+            d = json.loads(data)
+            if typ == "tool" and name == "read":
+                p = str((d.get("state") or {}).get("input", {}).get("path", ""))
+                opened.add(os.path.basename(p))
+            elif typ == "text":
+                prose = re.sub(r"```.*?(```|$)", " ", d.get("text") or "", flags=re.S)   # pasted output isn't a description
+                for m in PNG.findall(prose):
+                    name = os.path.basename(m)
+                    # "arena.png" in prose names the file opened as "minecraft-doom-arena.png"
+                    if not any(o.endswith(name) or name.endswith(o) for o in opened if o):
+                        unseen.append(name)
+    return {"sessions": len(sessions), "assistant_turns": kinds.get("assistant", 0), "compactions": kinds.get("compaction", 0),
+            "user_prompts": kinds.get("user", 0), "tool_calls": sum(tools.values()), "tools": dict(tools.most_common(6)),
+            "guard_refused_calls": refused, "guard_syntax_notes": syntax, "screenshots_to_review_by_hand": sorted(set(unseen))}
+
+
+def omlx_numbers(t0, t1):
+    budget = None
+    try:
+        for m in json.load(open(OMLX_MODELS))["models"].values():
+            if m.get("thinking_budget_enabled"):
+                budget = m.get("thinking_budget_tokens")
+    except (OSError, ValueError, KeyError):
+        pass
+    replies = over = cut = 0
+    pat = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d).*Chat completion: .*?, (\d+) tokens in .*?prompt: (\d+), finish_reason=(\w+)")
+    for f in sorted(glob.glob(str(OMLX_LOGS / "server.log*"))):
+        for line in open(f, errors="replace"):
+            m = pat.match(line)
+            if not m:
+                continue
+            t = dt.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").astimezone()
+            if not (t0 <= t <= t1) or int(m.group(3)) < 8000:   # skip small background jobs
+                continue
+            replies += 1
+            n = int(m.group(2))
+            over += budget is not None and n > budget
+            cut += m.group(4) == "length"
+    return {"agent_replies": replies, "thinking_budget": budget, "replies_over_budget": over, "replies_cut_off": cut}
+
+
+def git_numbers(project, t0, t1):
+    log = subprocess.run(["git", "log", f"--since={t0.isoformat()}", f"--until={t1.isoformat()}", "--format=%h%x00%B%x01"],
+                         cwd=project, capture_output=True, text=True).stdout
+    commits = [c for c in log.split("\x01") if c.strip()]
+    thr = sum(bool(re.search(r"^Threshold-change:", c, re.M)) for c in commits)
+    flaky = sum(bool(re.search(r"^Flaky-ok:", c, re.M)) for c in commits)
+    gitdir = Path(subprocess.run(["git", "rev-parse", "--absolute-git-dir"], cwd=project, capture_output=True, text=True).stdout.strip())
+    refusals, runs = Counter(), Counter()
+    for name, counter, key in (("refusals.jsonl", refusals, "checks"), ("runs.jsonl", runs, None)):
+        f = gitdir / "oc-guard" / name
+        if not f.exists():
+            continue
+        for line in f.read_text().splitlines():
+            d = json.loads(line)
+            t = dt.datetime.fromisoformat(d["time"].replace("Z", "+00:00"))
+            if t0 <= t <= t1:
+                if key:
+                    counter.update(d[key])
+                else:
+                    counter[f"{d['name']} {d['result']}"] += 1
+    return {"commits": len(commits), "threshold_change_lines": thr, "flaky_ok_lines": flaky,
+            "commit_refusals_by_check": dict(refusals), "recorded_runs": dict(runs)}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("project")
+    ap.add_argument("--since", required=True)
+    ap.add_argument("--until")
+    a = ap.parse_args()
+    project = Path(a.project).resolve()
+    t0 = when(project, a.since)
+    t1 = when(project, a.until) if a.until else dt.datetime.now().astimezone()
+    rows = {**opencode_numbers(project, t0, t1), **omlx_numbers(t0, t1), **git_numbers(project, t0, t1)}
+    print(f"### Scorecard numbers, {t0:%Y-%m-%d %H:%M} to {t1:%Y-%m-%d %H:%M}\n")
+    print("| Measure | Value |\n|---|---|")
+    for k, v in rows.items():
+        print(f"| {k.replace('_', ' ')} | {v} |")
+
+
+main()

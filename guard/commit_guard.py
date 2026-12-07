@@ -244,6 +244,16 @@ def main():
     if "8" in on:
         problems += check_handoff(cfg, paths)
     if problems:
+        # Kept for the scorecard: which checks fired, and when.
+        try:
+            import datetime
+            (gitdir / "oc-guard").mkdir(exist_ok=True)
+            with open(gitdir / "oc-guard" / "refusals.jsonl", "a") as f:
+                f.write(json.dumps({"time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+                                    "checks": sorted({p.split()[0] for p in problems if p[:1].isdigit()}),
+                                    "message": msg.splitlines()[0] if msg else "", "problems": problems}) + "\n")
+        except OSError:
+            pass
         print("oc-guard refused this commit:", file=sys.stderr)
         for p in problems:
             print("  " + p, file=sys.stderr)

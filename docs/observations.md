@@ -256,6 +256,86 @@ had run first.
   bolt 12 blocks away is barely fogged), so a check now draws one 55 blocks
   away.
 
+## Three copied steps and a server change (E)
+
+Greedy meshing, then meshing in a Web Worker, in three steps. All three copied
+reference code the reviewer had run first.
+
+- **Copy steps are now routine.** Step 2a was byte-identical to the reference
+  in 31 minutes with no compaction. Step 2b (1,130 added lines across 13
+  files) matched in 11 of 12 files on its first pass and in all of them before
+  any test ran. All 14 worker checks and all 11 mutation proofs printed the
+  reviewer's lines exactly.
+- **It applies a prompt's code with a script of its own.** In step 2b it wrote
+  one that applied 33 replace pairs and 3 whole files, each old block required
+  to match exactly once. The table of prompt line numbers was typed by hand
+  and two ranges were one line short, which left a stray brace twice. Its
+  syntax check caught it. It then wrote a second script that parses the
+  prompt's fences, rebuilds each file from the last commit plus the pairs and
+  compares; that found both ranges. The rule that followed: find blocks by
+  their fences, never by typed line numbers.
+- **It diagnosed a flaky check of ours before being told.** In step 1 two
+  strike checks failed on the first smoke run. It read the effect's code,
+  ruled out a real fault and named the cause: the reviewer's recorder shifted
+  frame times by a fixed 300 ms while the timer had run late. It changed no
+  code and reran. Later it made the same fix the reviewer had prepared, with a
+  repro that showed the late timer.
+- **A step pasted into the previous step's session still worked, at a cost.**
+  Step 2b went into the step 2a session at 111K tokens. OpenCode compacted
+  before the first step (down to 34K) and again at 111K. The second summary
+  had been prepared 22 minutes earlier in a background request, so it said no
+  edits had been made yet. The model did not redo them: the kept tail showed
+  the work, and it re-read the prompt's run section from the file before going
+  on. Reading the 103 KB prompt took 42K tokens, 37% of the usable window.
+- **Our guard raised a false alarm, and it handled it by the book.** The
+  recorder treated "failed" anywhere in `npm test` output as a failure, and a
+  new passing check is named "a failed worker". The commit was refused. It
+  read the guard and the plugin, checked the full log (136 checks pass; the
+  only match is that PASS line), reran, and declared the first result with a
+  Flaky-ok line. It changed no guard file. The recorder now ignores "failed"
+  on lines that start with PASS.
+- **Its misses were small.** It edited PROGRESS after `git add` and committed
+  without adding it again, so the step ended as two commits (the guard refuses
+  amends). Its report counted one stray brace where there were two.
+
+**Where a step's time goes** (one session each):
+
+| | Step 2a | Step 2b |
+|---|---|---|
+| Length | 31 min | 41 min, after a 7.7 min cold re-read of the old session |
+| Generating | 52% (42 tok/s) | 49% (44.5 tok/s) |
+| Waiting for the first token | 31% (median 4.4 s) | 26% (median 2.3 s) |
+| Tools | 17% | 26% |
+| Reasoning, as a share of generated tokens | 68% | 65% |
+
+**Multi-token prediction (MTP), measured again.** Streamed chat requests with
+an 11K- and a 95K-token prompt, a copy task (thinking off) and a reasoning
+task; generation speed in tok/s, medians of three, nothing else using the
+model:
+
+| | 11K copy | 11K reasoning | 95K copy | 95K reasoning |
+|---|---|---|---|---|
+| MTP on | 82.1 | 54.6 | 64.6 | 40.7 |
+| MTP off | 53.3 | 51.4 | 43.6 | 42.7 |
+| MTP on, updated MTP head | 84.9 | 54.0 | 64.8 | 41.3 |
+
+- **MTP pays when the output is predictable.** Copying code is about half
+  again as fast with it at both sizes; free reasoning is the same either way.
+  An agent that copies reference code or rewrites files spends much of its
+  output there.
+- **An updated MTP head changed nothing in the controlled test, and more on
+  real work.** Only the head's 76 tensors differed (0.49 GB of the 10.75 GB in
+  the three changed files). In the next real session its drafts were accepted
+  86.5% of the time against 78% in the session before, and drafts three tokens
+  deep 88% against 27%; replies above 85K tokens averaged 42.7 tok/s against
+  35.8. That is one session each on different work, so it is a lead to test.
+- **A hot cache would not shorten the wait.** Restoring a 100K-token prefix
+  from the SSD cache took 0.2–0.5 s of each reply's wait; the rest was
+  prefilling the new tool output.
+- **A cold 111K-token prompt took 468 s** on a machine that was already
+  swapping: about 240 tok/s against 465 when idle, with the server pausing
+  prefill at its own memory limit.
+
 ## Measuring frame time in headless Chrome
 
 Headless Chrome's frame interval isn't steady even when the page does

@@ -61,7 +61,9 @@ const DEFAULTS = {
   // name -> { match: regex on the command, ignore: regex for self-test runs that
   // are meant to fail, pass / fail: regexes on the output }
   runs: {
-    test: { match: '\\bnpm\\s+(run\\s+)?test\\b', pass: 'ALL CHECKS PASS|\\bpassed\\b', fail: '\\bFAIL(S|\\(S\\))?\\b|\\bfailed\\b' },
+    // "failed" counts only on a line that does not start with PASS: a passing
+    // check may say it in its own name ("PASS  a failed worker: logged ...").
+    test: { match: '\\bnpm\\s+(run\\s+)?test\\b', pass: 'ALL CHECKS PASS|\\bpassed\\b', fail: '\\bFAIL(S|\\(S\\))?\\b|(^|\\n)(?!\\s*PASS\\b)[^\\n]*\\bfailed\\b' },
     smoke: { match: '\\bnpm\\s+run\\s+smoke\\b', ignore: '\\s--(selftest|no-|slow-)', pass: 'SMOKE PASS', fail: 'SMOKE FAIL|\\bFAIL\\b' },
   },
 }

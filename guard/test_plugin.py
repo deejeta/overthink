@@ -95,7 +95,7 @@ def main():
     (proj / "notes.txt").write_text("npm run smoke -- --no-sky-follow: SMOKE FAIL (4)\n")
     (proj / "scripts").mkdir()
     (proj / "scripts/smoke.mjs").write_text("check('loop', x < 12)\n")
-    (proj / "t.js").write_text("const fs = require('fs')\nif (fs.existsSync('FAILNOW')) { console.log('1 FAIL(S)'); process.exit(1) }\nconsole.log('ALL CHECKS PASS')\n")
+    (proj / "t.js").write_text("const fs = require('fs')\nif (fs.existsSync('FAILNOW')) { console.log('1 FAIL(S)'); process.exit(1) }\nconsole.log('     PASS   W8 a failed worker: logged \"worker failed: test failure\"')\nconsole.log('ALL CHECKS PASS')\n")
     run = lambda *a: subprocess.run(a, cwd=proj, capture_output=True, text=True, check=True)
     run("git", "init", "-q"); run("git", "add", "."); run("git", "-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", "base")
     (tmp / "script.json").write_text(json.dumps(SCRIPT))

@@ -27,7 +27,7 @@ for what the model actually does.
 | `bin/oc-guard`, `guard/` | enforces the mechanical rules: a commit hook plus an OpenCode 2 plugin (`guard/README.md`) |
 | `bin/oc-scorecard` | counts a stage's process numbers (compactions, budget hits, refusals) from OpenCode's database, oMLX's log and git |
 | `bin/oc-bench` | build benchmark: 4 briefs, automated checks (`docs/bench.md`) |
-| `bin/oc-capture`, `bin/oc-replay` | record harness↔server traffic; replay it with other sampling settings (`docs/sampling-experiments.md`) |
+| `bin/oc-capture`, `bin/oc-replay` | record harness↔server traffic; replay it with other sampling settings (`docs/sampling-experiments.md`); `oc-capture --trim-reasoning-at` trims old reasoning (`docs/context.md`) |
 | `results/results.csv` | community results by hardware and quantization |
 
 ## Ground rules (apply to every task)

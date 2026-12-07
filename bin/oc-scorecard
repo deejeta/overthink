@@ -80,7 +80,7 @@ def opencode_numbers(project, t0, t1):
                 prose = re.sub(r"```.*?(```|$)", " ", d.get("text") or "", flags=re.S)   # pasted output isn't a description
                 for m in PNG.findall(prose):
                     name = os.path.basename(m)
-                    # "arena.png" in prose names the file opened as "minecraft-doom-arena.png"
+                    # "arena.png" in prose names the file opened as "game-arena.png"
                     if not any(o.endswith(name) or name.endswith(o) for o in opened if o):
                         unseen.append(name)
     return {"sessions": len(sessions), "assistant_turns": kinds.get("assistant", 0), "compactions": kinds.get("compaction", 0),

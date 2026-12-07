@@ -16,6 +16,13 @@ two lines it can act on.
 | 9 | No foreground servers, destructive git, or skipped hooks | Refuses `vite`, `npm run dev`, `--watch`, `rm -rf`, `reset --hard`, `push`, `--no-verify`, and similar commands | plugin |
 | 10 | Don't read lockfiles or build output | Refuses those reads. `node_modules` stays readable, because the playbook sends the model there to check an API | plugin |
 
+The plugin also saves context (see [../docs/context.md](../docs/context.md)):
+- **Read map:** a whole-file read of a file over 250 lines returns an outline
+  with line numbers plus the first 80 lines.
+- **Rules at the moment they apply:** a failing test or smoke run, an edited check
+  file, or a new comment that states a number or a certainty brings the matching
+  one-line rule with the tool result. Each rule fires at most once per 15 tool calls.
+
 Escape hatches, audited by the reviewer: a `Threshold-change: <plan line>` or
 `Flaky-ok: <reason>` line in the commit message.
 

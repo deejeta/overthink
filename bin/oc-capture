@@ -15,7 +15,18 @@ with different sampling settings (see oc-replay):
 Headers are never written to disk, so the API key is not stored. Request
 bodies do contain project code, so captures stay local.
 
-  oc-capture [--port 8001] [--upstream 127.0.0.1:8000]
+  oc-capture [--port 8001] [--upstream 127.0.0.1:8000] [--no-capture]
+             [--trim-reasoning-at TOKENS] [--keep-reasoning 8] [--stub-chars 240]
+
+Reasoning trim (off by default). OpenCode sends every earlier reasoning block back
+on every request, and the model's chat template keeps them all within a task, so
+reasoning is what fills the context (about two thirds of it, measured). With
+--trim-reasoning-at, when a request's estimated size passes TOKENS, the reasoning
+of all but the last --keep-reasoning assistant messages is cut to its last
+--stub-chars characters (usually the decision). The cut point is then held fixed
+for the following requests, so the prompt prefix stays identical and oMLX's
+prefix cache keeps hitting until the next trim. If the history before the cut
+point changes (OpenCode compacted), the cut point resets.
 """
 import argparse, datetime, gzip, http.client, itertools, json, os, re, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,6 +39,59 @@ SAMPLING = ('temperature', 'top_p', 'top_k', 'min_p', 'presence_penalty', 'frequ
             'repetition_penalty', 'max_tokens', 'max_completion_tokens', 'seed', 'reasoning_effort')
 counter = itertools.count(1)
 index_lock = threading.Lock()
+TRIM = {'at': 0, 'keep': 8, 'stub': 240}
+trim_state = {'cut': 0, 'prefix': None}     # the held cut point and a hash of the history before it
+trim_lock = threading.Lock()
+
+
+def _reasoning_key(m):
+    return 'reasoning_content' if 'reasoning_content' in m else 'reasoning' if 'reasoning' in m else None
+
+
+def trim_reasoning(req):
+    """Cut old reasoning in place; return the number of messages trimmed."""
+    import hashlib
+    msgs = req.get('messages') or []
+    idx = [i for i, m in enumerate(msgs) if m.get('role') == 'assistant' and isinstance(m.get(_reasoning_key(m) or ''), str)]
+
+    def size_with(cut):
+        """Estimated tokens of the request as the model would see it with this cut point."""
+        chars = 0
+        for i, m in enumerate(msgs):
+            n = len(json.dumps(m))
+            k = _reasoning_key(m)
+            if i < cut and k and isinstance(m.get(k), str) and len(m[k]) > TRIM['stub']:
+                n -= len(m[k]) - TRIM['stub'] - 32
+            chars += n
+        return chars / 3.6
+
+    with trim_lock:
+        cut = trim_state['cut']
+        # The held cut point only applies to the same history it was set on.
+        if cut and (cut > len(msgs) or hashlib.sha1(json.dumps(msgs[:cut]).encode()).hexdigest() != trim_state['prefix']):
+            cut = 0
+        # Move the cut only when the prompt, as already trimmed, is over the threshold again,
+        # and at least 2 x keep whole reasoning blocks have built up since the last cut, so a
+        # base prompt that is itself near the threshold can't break the prefix cache every step.
+        whole = [i for i in idx if i >= cut]
+        if size_with(cut) > TRIM['at'] and len(whole) >= 2 * TRIM['keep']:
+            new_cut = idx[-TRIM['keep']]
+            if new_cut > cut:
+                print(f"oc-capture: trimmed reasoning before message {new_cut}: ~{size_with(cut):.0f} -> ~{size_with(new_cut):.0f} tokens", flush=True)
+                cut = new_cut
+        if cut:
+            trim_state['prefix'] = hashlib.sha1(json.dumps(msgs[:cut]).encode()).hexdigest()
+        trim_state['cut'] = cut
+    n = 0
+    for i in idx:
+        if i >= cut:
+            break
+        k = _reasoning_key(msgs[i])
+        text = msgs[i][k]
+        if len(text) > TRIM['stub']:
+            msgs[i][k] = '[earlier reasoning trimmed] ...' + text[-TRIM['stub']:]
+            n += 1
+    return n
 
 
 def summarise_response(raw, streamed):
@@ -74,6 +138,7 @@ def summarise_response(raw, streamed):
 class Proxy(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     upstream = ('127.0.0.1', 8000)
+    save = True
 
     def log_message(self, fmt, *args):  # quiet: oMLX already logs every request
         pass
@@ -84,11 +149,18 @@ class Proxy(BaseHTTPRequestHandler):
         headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP}
         capture = self.command == 'POST' and self.path.rstrip('/').endswith('/chat/completions') and body
         req = None
+        trimmed = 0
         if capture:
             try:
                 req = json.loads(body)
             except ValueError:
                 capture = False
+        if capture and TRIM['at']:
+            trimmed = trim_reasoning(req)
+            if trimmed:
+                body = json.dumps(req).encode()
+        if capture and not Proxy.save:
+            capture = False
 
         started = datetime.datetime.now()
         conn = http.client.HTTPConnection(*self.upstream, timeout=3600)
@@ -172,12 +244,20 @@ def main():
     ap = argparse.ArgumentParser(description='Logging pass-through between OpenCode and oMLX.')
     ap.add_argument('--port', type=int, default=8001)
     ap.add_argument('--upstream', default='127.0.0.1:8000')
+    ap.add_argument('--no-capture', action='store_true', help="forward only; don't save requests")
+    ap.add_argument('--trim-reasoning-at', type=int, default=0, metavar='TOKENS',
+                    help='trim old reasoning once a request is estimated above TOKENS (0 = off)')
+    ap.add_argument('--keep-reasoning', type=int, default=8, help='assistant messages whose reasoning stays whole')
+    ap.add_argument('--stub-chars', type=int, default=240, help='characters kept from the end of a trimmed reasoning block')
     a = ap.parse_args()
     host, port = a.upstream.rsplit(':', 1)
     Proxy.upstream = (host, int(port))
+    Proxy.save = not a.no_capture
+    TRIM.update(at=a.trim_reasoning_at, keep=a.keep_reasoning, stub=a.stub_chars)
     srv = ThreadingHTTPServer(('127.0.0.1', a.port), Proxy)
     srv.daemon_threads = True
-    print(f'oc-capture: 127.0.0.1:{a.port} -> {a.upstream}, saving to {ROOT}', flush=True)
+    trim = f', trimming reasoning above ~{a.trim_reasoning_at} tokens (keep {a.keep_reasoning})' if a.trim_reasoning_at else ''
+    print(f'oc-capture: 127.0.0.1:{a.port} -> {a.upstream}' + ('' if a.no_capture else f', saving to {ROOT}') + trim, flush=True)
     srv.serve_forever()
 
 

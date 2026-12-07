@@ -26,6 +26,11 @@ SCRIPT = [
     ["write", {"path": "FAILNOW", "content": "x\n"}],
     ["shell", {"command": "npm test"}],
     ["shell", {"command": "npm run smoke -- --no-lamp-light"}],
+    ["read", {"path": "big.js"}],
+    ["read", {"path": "big.js", "offset": 100, "limit": 5}],
+    ["edit", {"path": "scripts/smoke.mjs", "oldString": "x < 12", "newString": "x < 14"}],
+    ["write", {"path": "c.js", "content": "// order does not matter here\nexport const c = 1\n"}],
+    ["shell", {"command": "npm test"}],
 ]
 EXPECT = [  # (tool call number, substring the model must see, description)
     (1, "[oc-guard] syntax check failed for hello.js", "7 syntax error reported after a write"),
@@ -34,7 +39,14 @@ EXPECT = [  # (tool call number, substring the model must see, description)
     (4, "refused: this command skips the commit checks", "9 --no-verify refused"),
     (5, "refused: package-lock.json", "10 lockfile read refused"),
     (6, "module.exports = 1", "10 node_modules stays readable"),
+    (9, "[oc-guard rule] A failing check is the result", "rule: a failing run brings the no-loosening rule"),
+    (11, "big.js has 400 lines, so this is its map", "map: a whole read of a 400-line file returns its map"),
+    (11, "export function f150(", "map: the outline lists definitions with line numbers"),
+    (12, "100: ", "map: a ranged read is untouched"),
+    (13, "[oc-guard rule] You changed a check", "rule: editing a check file brings the plan-numbers rule"),
+    (14, "[oc-guard rule] A comment states only what you measured", "rule: a comment claiming certainty brings the comment rule"),
 ]
+NOT_EXPECT = [(15, "[oc-guard rule] A failing check", "rule: the same rule is not repeated within the cooldown")]
 
 
 def free_port():
@@ -58,6 +70,9 @@ def main():
     (proj / ".gitignore").write_text("node_modules/\n.opencode/\n")
     (proj / "package-lock.json").write_text('{"lockfileVersion": 3}\n')
     (proj / "package.json").write_text(json.dumps({"name": "t", "private": True, "scripts": {"test": "node t.js", "smoke": "echo SMOKE FAIL; exit 1"}}))
+    (proj / "big.js").write_text("".join((f"export function f{i}(a) {{\n" if i % 50 == 0 else f"  // line {i}\n") for i in range(400)))
+    (proj / "scripts").mkdir()
+    (proj / "scripts/smoke.mjs").write_text("check('loop', x < 12)\n")
     (proj / "t.js").write_text("const fs = require('fs')\nif (fs.existsSync('FAILNOW')) { console.log('1 FAIL(S)'); process.exit(1) }\nconsole.log('ALL CHECKS PASS')\n")
     run = lambda *a: subprocess.run(a, cwd=proj, capture_output=True, text=True, check=True)
     run("git", "init", "-q"); run("git", "add", "."); run("git", "-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", "base")
@@ -79,11 +94,15 @@ def main():
         good = needle in seen.get(n, "")
         ok.append(good)
         print(f"  {'PASS' if good else 'FAIL'}  {what}")
+    for n, needle, what in NOT_EXPECT:
+        good = needle not in seen.get(n, "")
+        ok.append(good)
+        print(f"  {'PASS' if good else 'FAIL'}  {what}")
     runs = [json.loads(l) for l in (proj / ".git/oc-guard/runs.jsonl").read_text().splitlines()] if (proj / ".git/oc-guard/runs.jsonl").exists() else []
     got = [(r["name"], r["result"]) for r in runs]
-    good = got == [("test", "PASS"), ("test", "FAIL")]
+    good = got == [("test", "PASS"), ("test", "FAIL"), ("test", "FAIL")]
     ok.append(good)
-    print(f"  {'PASS' if good else 'FAIL'}  4 runs recorded: {got} (want a test PASS, a test FAIL, and no self-test smoke run)")
+    print(f"  {'PASS' if good else 'FAIL'}  4 runs recorded: {got} (want PASS, FAIL, FAIL, and no self-test smoke run)")
     good = bool(runs) and runs[0]["files"].get("t.js") is not None
     ok.append(good)
     print(f"  {'PASS' if good else 'FAIL'}  4 each run records the files it ran on")

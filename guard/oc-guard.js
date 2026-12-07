@@ -11,6 +11,10 @@
 //      the playbook sends the model there to check an API)
 //   4  record each test or smoke run (PASS/FAIL plus the exact files it ran on) in
 //      .git/oc-guard/runs.jsonl, which the commit hook checks
+// and two context savers:
+//   a whole-file read of a long file returns its map (outline + first lines)
+//   rules arrive with the result they are about: a failing run, an edited check,
+//   a new comment that states a number or a certainty
 //
 // Hook API (OpenCode 2.4.5, checked against a scripted fake model): a default
 // export { id, setup(ctx) }; ctx.tool.hook('execute.before', fn) may throw to
@@ -35,6 +39,15 @@ const DEFAULTS = {
     ['(^|/)(package-lock\\.json|yarn\\.lock|pnpm-lock\\.yaml|bun\\.lockb|Cargo\\.lock|poetry\\.lock)$', 'lockfiles are huge and never needed'],
     ['(^|/)(dist|build|out|\\.next|coverage)(/|$)', 'build output; read the source instead'],
   ],
+  // A whole-file read of a long file returns an outline plus the first lines (the
+  // file's map) instead of every line: whole-file reads were 34% of read output in
+  // a measured stage. Set read_map_lines to 0 to turn it off.
+  read_map_lines: 250,
+  read_map_head: 80,
+  // Rules delivered with the tool result they are about, instead of only in the
+  // always-loaded prompt. Each fires at most once per rule_cooldown tool calls.
+  check_files: ['scripts/smoke.mjs', 'scripts/test-*.mjs', 'test/**', 'tests/**'],
+  rule_cooldown: 15,
   // name -> { match: regex on the command, ignore: regex for self-test runs that
   // are meant to fail, pass / fail: regexes on the output }
   runs: {
@@ -76,10 +89,34 @@ function syntaxCheck(file) {
   }
 }
 
+const RULES = {
+  fail: '[oc-guard rule] A failing check is the result: fix the work or report the real number. Never loosen the check, shorten the measurement or skip a case (AGENTS 4.4). A pass on a re-run with no code change is flaky, not a pass.',
+  check: '[oc-guard rule] You changed a check. Plan numbers stay as written (they are pinned at commit). Take expected values from the plan, not from the code under test, and prove a new check fails with its feature disabled.',
+  comment: '[oc-guard rule] A comment states only what you measured, and every number in it must match the code beside it (AGENTS 4.2).',
+}
+
+const globRe = g => new RegExp('^' + g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*/g, '\u0000').replace(/\*/g, '[^/]*').replace(/\u0000/g, '.*') + '$')
+
+// Outline of a source file: definitions with their line numbers.
+function outline(lines) {
+  const def = /^\s*(export\s+)?(default\s+)?(async\s+)?(function\*?\s+\w+|class\s+\w+|const\s+\w+\s*=\s*(async\s*)?(\([^)]*\)\s*=>|function|\w+\s*=>)|def\s+\w+|\w+\s*\([^)]*\)\s*\{\s*$)/
+  const out = []
+  lines.forEach((l, i) => { if (def.test(l) && !/^\s*(if|for|while|switch|catch|return)\b/.test(l)) out.push(`${i + 1}: ${l.trim().slice(0, 100)}`) })
+  return out
+}
+
 export default {
   id: 'oc-guard',
   setup: async (ctx) => {
     const dir = ctx.location?.directory || process.cwd()
+    let calls = 0
+    const lastFired = {}
+    const ruleNote = (key, cfg) => {
+      if (calls - (lastFired[key] ?? -1e9) < cfg.rule_cooldown) return null
+      lastFired[key] = calls
+      return { type: 'text', text: RULES[key] }
+    }
+    const add = (n, items) => { const extra = items.filter(Boolean); if (extra.length) n.result = { ...n.result, content: [...(n.result.content || []), ...extra] } }
 
     await ctx.tool.hook('execute.before', async (n) => {
       const { cfg } = load(dir)
@@ -98,12 +135,30 @@ export default {
     })
 
     await ctx.tool.hook('execute.after', async (n) => {
+      calls++
       if (n.status !== 'completed' || !n.result) return
       const { gitdir, cfg } = load(dir)
+      if (n.tool === 'read' && cfg.read_map_lines > 0 && n.input?.offset == null && n.input?.limit == null) {
+        const rel = String(n.input?.path ?? n.input?.filePath ?? '')
+        let lines = null
+        try { lines = fs.readFileSync(path.resolve(dir, rel), 'utf8').replace(/\n$/, '').split('\n') } catch {}
+        if (lines && lines.length > cfg.read_map_lines) {
+          const head = lines.slice(0, cfg.read_map_head).map((l, i) => `${i + 1}: ${l}`).join('\n')
+          const map = outline(lines)
+          n.result = { ...n.result, content: [{ type: 'text', text:
+            `[oc-guard] ${rel} has ${lines.length} lines, so this is its map: an outline of its definitions, then lines 1-${cfg.read_map_head}. ` +
+            `Read the range you need with offset and limit.\n\nOutline (line: definition):\n${map.join('\n') || '(none found)'}\n\nLines 1-${cfg.read_map_head}:\n${head}` }] }
+        }
+        return
+      }
       if (n.tool === 'write' || n.tool === 'edit') {
         const rel = String(n.input?.path ?? n.input?.filePath ?? '')
-        const note = rel && syntaxCheck(path.resolve(dir, rel))
-        if (note) n.result = { ...n.result, content: [...(n.result.content || []), { type: 'text', text: note }] }
+        const added = String(n.input?.content ?? n.input?.newString ?? '')
+        const isCheck = rel && cfg.check_files.some(g => globRe(g).test(rel))
+        const claim = /(\/\/|#|\/\*|\*)[^\n]*(\d|\b(always|never|does not matter|doesn't matter|guarantee[sd]?|exact(ly)?)\b)/i.test(added)
+        add(n, [rel && syntaxCheck(path.resolve(dir, rel)) && { type: 'text', text: syntaxCheck(path.resolve(dir, rel)) },
+                isCheck && ruleNote('check', cfg),
+                !isCheck && claim && ruleNote('comment', cfg)])
         return
       }
       if (n.tool !== 'shell' || !gitdir) return
@@ -116,6 +171,7 @@ export default {
         const failed = (exit !== null && exit !== 0) || (r.fail && new RegExp(r.fail).test(text))
         const passed = !failed && (!r.pass || new RegExp(r.pass).test(text))
         const result = failed ? 'FAIL' : passed ? 'PASS' : 'UNKNOWN'
+        if (result === 'FAIL') add(n, [ruleNote('fail', cfg)])
         try {
           fs.mkdirSync(path.join(gitdir, 'oc-guard'), { recursive: true })
           fs.appendFileSync(path.join(gitdir, 'oc-guard', 'runs.jsonl'),

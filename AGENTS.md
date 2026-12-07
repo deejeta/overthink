@@ -24,6 +24,7 @@ for what the model actually does.
 | `profiles/README.md` | settings per memory tier (32 GB measured; others untested starting points) |
 | `opencode/` | payload rules: `AGENTS.md` (global rules + playbook), `rules/*.md` (packs), `opencode.example.jsonc`, `scorecard.md` |
 | `bin/oc-rules` | picks rule packs for a project and writes its `opencode.jsonc` `instructions` |
+| `bin/oc-guard`, `guard/` | enforces the mechanical rules: a commit hook plus an OpenCode 2 plugin (`guard/README.md`) |
 | `bin/oc-bench` | build benchmark: 4 briefs, automated checks (`docs/bench.md`) |
 | `bin/oc-capture`, `bin/oc-replay` | record harness↔server traffic; replay it with other sampling settings (`docs/sampling-experiments.md`) |
 | `results/results.csv` | community results by hardware and quantization |

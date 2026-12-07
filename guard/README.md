@@ -1,0 +1,78 @@
+# oc-guard: rules a machine can check
+
+Prose rules in `AGENTS.md` change how the local model works, but the same
+kinds of miss kept reaching commits. oc-guard enforces the rules that have a
+mechanical form, at the moment they matter, and tells the model why in one or
+two lines it can act on.
+
+| # | Rule | Check | Where |
+|---|---|---|---|
+| 1+2 | Plan numbers are requirements | Each plan target the reviewer pins must still have its check, containing the plan's number. Pins live in `.git/oc-guard/pinned.json`. | commit hook |
+| 4 | Commit only verified work; a pass on a re-run is flaky | The staged files must have a PASS of each required run (test, smoke), and no FAIL on the same files | plugin records, hook checks |
+| 5 | No scratch files in commits | Refuses staged `tmp-*` files | commit hook |
+| 6 | Don't re-indent lines you didn't change | Refuses unchanged lines whose new indentation matches neither neighbour, unless they moved together as a block | commit hook |
+| 7 | Syntax-check each edited file | `node --check` / `py_compile` after every write or edit; a failure is appended to the tool result the model reads | plugin |
+| 8 | Write the PROGRESS.md handoff | Refuses source changes without `PROGRESS.md` | commit hook |
+| 9 | No foreground servers, destructive git, or skipped hooks | Refuses `vite`, `npm run dev`, `--watch`, `rm -rf`, `reset --hard`, `push`, `--no-verify`, and similar commands | plugin |
+| 10 | Don't read lockfiles or build output | Refuses those reads. `node_modules` stays readable, because the playbook sends the model there to check an API | plugin |
+
+Escape hatches, audited by the reviewer: a `Threshold-change: <plan line>` or
+`Flaky-ok: <reason>` line in the commit message.
+
+## Install
+
+```bash
+bin/oc-guard install ~/code/my-game     # hook + plugin + default settings
+bin/oc-guard status  ~/code/my-game
+bin/oc-guard uninstall ~/code/my-game
+```
+
+Nothing is committed to the project. The hook, settings, pins and run log
+live under `.git/`, and the plugin file is listed in `.git/info/exclude`.
+
+**Tell the agent first.** Install between tasks and announce it in the next
+prompt: an unexpected refused commit reads as a broken repo.
+
+Settings (`.git/oc-guard/config.json`):
+- `required_runs` (default `["test", "smoke"]`)
+- `enabled` checks
+- `scratch_patterns`, `source_globs`, `handoff_file`, `whitespace_limit`
+- `verify_ignore`: files a run doesn't depend on (default `*.md`), so a handoff note written after the final run doesn't void it
+- in the plugin: `runs` (a command pattern plus PASS/FAIL output patterns per run name), `blocked_shell`, `blocked_reads`
+
+A pin:
+
+```json
+[{"file": "scripts/smoke.mjs", "check": "time to first playable frame < 2 s",
+  "require": ["firstFrameMs < 2000"], "plan": "PLAN2 performance table: first playable frame < 2 s"}]
+```
+
+Leave out `"check"` to pin a number before its check exists; then some check in
+the file must contain the text.
+
+## How it was checked
+
+- **`python3 -I guard/test_commit_guard.py`:** 19 cases. Each check refuses its
+  deliberate violation, and allows the clean and escaped variants.
+- **`python3 -I guard/test_plugin.py`:** a real OpenCode 2, with private config
+  and data folders, driven by a scripted fake model (`guard/fake_model.py`).
+  Eight outcomes, from the syntax note to the run log.
+- **Replaying a real project's 18 commits through the hook:**
+  - **Whitespace:** 3 commits refused, all genuine churn (ragged 18/19/20-space
+    lines), all before the rule existed. 0 false refusals in the 13 commits of
+    Stages C and D.
+  - **Handoff:** refusals only before the handoff rule existed.
+  - **C4:** a pin for the plan's "worst < 20" refuses the Stage C4 commit, which
+    had replaced the check with `walk.worst < 30` under a new name.
+  - **Design change:** a first version compared numbers in diffs. It refused 3
+    good commits whose test-loop bounds changed, and it could not see C4 at all,
+    so it was replaced by pins.
+
+OpenCode 2 hook API, confirmed against version 2.4.5:
+- A plugin is `export default { id, setup(ctx) }` in `.opencode/plugins/`.
+- `ctx.tool.hook('execute.before', fn)` can throw to refuse a call; the model
+  receives the message as the tool's error.
+- `ctx.tool.hook('execute.after', fn)` can extend `n.result.content`.
+- Shell results carry `output.exitCode`.
+- Plugins written for OpenCode 1 (`tool.execute.before`) are loaded, but never
+  called.

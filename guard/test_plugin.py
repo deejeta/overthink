@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""End-to-end test of oc-guard.js in a real OpenCode 2, driven by a scripted fake model.
+
+OpenCode runs with --standalone and private XDG config/data/state folders, so it
+never touches your sessions, your config or a real model server. Needs `opencode`
+on PATH. Run: python3 -I guard/test_plugin.py"""
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SCRIPT = [
+    ["write", {"path": "hello.js", "content": "const x = {\n"}],
+    ["write", {"path": "ok.js", "content": "export const y = 1\n"}],
+    ["shell", {"command": "npx vite"}],
+    ["shell", {"command": "git commit --no-verify -m x"}],
+    ["read", {"path": "package-lock.json"}],
+    ["read", {"path": "node_modules/fake/index.js"}],
+    ["shell", {"command": "npm test 2>&1 | tail -5"}],
+    ["write", {"path": "FAILNOW", "content": "x\n"}],
+    ["shell", {"command": "npm test"}],
+    ["shell", {"command": "npm run smoke -- --no-lamp-light"}],
+]
+EXPECT = [  # (tool call number, substring the model must see, description)
+    (1, "[oc-guard] syntax check failed for hello.js", "7 syntax error reported after a write"),
+    (2, "Created file successfully: ok.js", "7 clean file: no note"),
+    (3, "refused: this command starts a dev server", "9 foreground dev server refused"),
+    (4, "refused: this command skips the commit checks", "9 --no-verify refused"),
+    (5, "refused: package-lock.json", "10 lockfile read refused"),
+    (6, "module.exports = 1", "10 node_modules stays readable"),
+]
+
+
+def free_port():
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
+
+
+def main():
+    if not shutil.which("opencode"):
+        raise SystemExit("opencode not on PATH")
+    tmp = Path(tempfile.mkdtemp(prefix="oc-guard-plugin-"))
+    proj, port = tmp / "proj", free_port()
+    for d in ("cfg/opencode", "data", "state", "proj/node_modules/fake", "proj/.opencode/plugins"):
+        (tmp / d).mkdir(parents=True)
+    (tmp / "cfg/opencode/opencode.jsonc").write_text(json.dumps({
+        "provider": {"fake": {"npm": "@ai-sdk/openai-compatible", "name": "fake",
+                              "options": {"baseURL": f"http://127.0.0.1:{port}/v1", "apiKey": "none"},
+                              "models": {"fake-model": {"name": "fake", "tool_call": True, "limit": {"context": 32000, "output": 4000}}}}},
+        "model": "fake/fake-model", "small_model": "fake/fake-model"}))
+    shutil.copy2(HERE / "oc-guard.js", proj / ".opencode/plugins/oc-guard.js")
+    (proj / "node_modules/fake/index.js").write_text("module.exports = 1\n")
+    (proj / ".gitignore").write_text("node_modules/\n.opencode/\n")
+    (proj / "package-lock.json").write_text('{"lockfileVersion": 3}\n')
+    (proj / "package.json").write_text(json.dumps({"name": "t", "private": True, "scripts": {"test": "node t.js", "smoke": "echo SMOKE FAIL; exit 1"}}))
+    (proj / "t.js").write_text("const fs = require('fs')\nif (fs.existsSync('FAILNOW')) { console.log('1 FAIL(S)'); process.exit(1) }\nconsole.log('ALL CHECKS PASS')\n")
+    run = lambda *a: subprocess.run(a, cwd=proj, capture_output=True, text=True, check=True)
+    run("git", "init", "-q"); run("git", "add", "."); run("git", "-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", "base")
+    (tmp / "script.json").write_text(json.dumps(SCRIPT))
+    fake = subprocess.Popen([sys.executable, "-I", str(HERE / "fake_model.py"), str(port), str(tmp / "requests.log"), str(tmp / "script.json")])
+    try:
+        time.sleep(1)
+        env = {**os.environ, "XDG_CONFIG_HOME": str(tmp / "cfg"), "XDG_DATA_HOME": str(tmp / "data"), "XDG_STATE_HOME": str(tmp / "state")}
+        subprocess.run(["opencode", "run", "--standalone", "--auto", "test"], cwd=proj, env=env, capture_output=True, timeout=180)
+    finally:
+        fake.terminate()
+    seen = {}
+    for line in (tmp / "requests.log").read_text().splitlines():
+        d = json.loads(line)
+        if d["n_tool"]:
+            seen[d["n_tool"]] = d["last_tool_result"] or ""
+    ok = []
+    for n, needle, what in EXPECT:
+        good = needle in seen.get(n, "")
+        ok.append(good)
+        print(f"  {'PASS' if good else 'FAIL'}  {what}")
+    runs = [json.loads(l) for l in (proj / ".git/oc-guard/runs.jsonl").read_text().splitlines()] if (proj / ".git/oc-guard/runs.jsonl").exists() else []
+    got = [(r["name"], r["result"]) for r in runs]
+    good = got == [("test", "PASS"), ("test", "FAIL")]
+    ok.append(good)
+    print(f"  {'PASS' if good else 'FAIL'}  4 runs recorded: {got} (want a test PASS, a test FAIL, and no self-test smoke run)")
+    good = bool(runs) and runs[0]["files"].get("t.js") is not None
+    ok.append(good)
+    print(f"  {'PASS' if good else 'FAIL'}  4 each run records the files it ran on")
+    shutil.rmtree(tmp)
+    print(f"\n{sum(ok)}/{len(ok)} passed")
+    sys.exit(0 if all(ok) else 1)
+
+
+main()

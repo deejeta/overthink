@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""oc-guard: install the commit checks and the OpenCode plugin into a project.
+
+Usage:
+  oc-guard install [PROJECT]     hook + plugin + default settings (never overwrites settings)
+  oc-guard uninstall [PROJECT]   remove the hook and plugin (keeps .git/oc-guard/)
+  oc-guard status [PROJECT]      settings, pinned plan numbers, last recorded runs
+
+Everything lives outside the project's commits:
+  .git/hooks/commit-msg               runs .git/oc-guard/commit_guard.py
+  .git/oc-guard/config.json           settings (see guard/README.md)
+  .git/oc-guard/pinned.json           plan numbers pinned by the reviewer (optional)
+  .git/oc-guard/runs.jsonl            test and smoke runs recorded by the plugin
+  .opencode/plugins/oc-guard.js       the OpenCode plugin, listed in .git/info/exclude
+Tell the agent before installing: an unexpected refused commit reads as a broken repo.
+"""
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent / "guard"
+HOOK = '#!/bin/sh\n# oc-guard\nexec python3 -I "$(git rev-parse --absolute-git-dir)/oc-guard/commit_guard.py" "$1"\n'
+DEFAULT_CONFIG = {"required_runs": ["test", "smoke"], "enabled": ["1", "4", "5", "6", "8"]}
+
+
+def gitdir(project):
+    r = subprocess.run(["git", "rev-parse", "--absolute-git-dir"], cwd=project, capture_output=True, text=True)
+    if r.returncode:
+        raise SystemExit(f"{project} is not a git repository")
+    return Path(r.stdout.strip())
+
+
+def install(project):
+    g = gitdir(project)
+    hook = g / "hooks" / "commit-msg"
+    if hook.exists() and "oc-guard" not in hook.read_text():
+        raise SystemExit(f"{hook} exists and isn't ours; merge it by hand")
+    (g / "oc-guard").mkdir(exist_ok=True)
+    shutil.copy2(HERE / "commit_guard.py", g / "oc-guard" / "commit_guard.py")
+    hook.write_text(HOOK)
+    hook.chmod(0o755)
+    conf = g / "oc-guard" / "config.json"
+    if not conf.exists():
+        conf.write_text(json.dumps(DEFAULT_CONFIG, indent=1) + "\n")
+    plugins = project / ".opencode" / "plugins"
+    plugins.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(HERE / "oc-guard.js", plugins / "oc-guard.js")
+    exclude = g / "info" / "exclude"
+    exclude.parent.mkdir(exist_ok=True)
+    lines = exclude.read_text().splitlines() if exclude.exists() else []
+    if ".opencode/plugins/oc-guard.js" not in lines:
+        exclude.write_text("\n".join(lines + [".opencode/plugins/oc-guard.js"]) + "\n")
+    print(f"installed in {project}: commit-msg hook, .opencode/plugins/oc-guard.js, settings {conf}")
+
+
+def uninstall(project):
+    g = gitdir(project)
+    hook = g / "hooks" / "commit-msg"
+    if hook.exists() and "oc-guard" in hook.read_text():
+        hook.unlink()
+    plugin = project / ".opencode" / "plugins" / "oc-guard.js"
+    if plugin.exists():
+        plugin.unlink()
+    print(f"removed the hook and plugin from {project}; kept {g / 'oc-guard'}")
+
+
+def status(project):
+    g = gitdir(project)
+    hook = g / "hooks" / "commit-msg"
+    print("hook:", "installed" if hook.exists() and "oc-guard" in hook.read_text() else "not installed")
+    print("plugin:", "installed" if (project / ".opencode/plugins/oc-guard.js").exists() else "not installed")
+    for name in ("config.json", "pinned.json"):
+        f = g / "oc-guard" / name
+        print(f"{name}:", f.read_text().strip() if f.exists() else "none")
+    runs = g / "oc-guard" / "runs.jsonl"
+    if runs.exists():
+        print("last runs:")
+        for line in runs.read_text().splitlines()[-8:]:
+            d = json.loads(line)
+            print(f"  {d.get('time', '')[:19]} {d['name']:<6} {d['result']:<7} {d.get('command', '')[:60]}")
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] not in ("install", "uninstall", "status"):
+        raise SystemExit(__doc__)
+    project = Path(sys.argv[2] if len(sys.argv) > 2 else ".").resolve()
+    {"install": install, "uninstall": uninstall, "status": status}[sys.argv[1]](project)
+
+
+main()
